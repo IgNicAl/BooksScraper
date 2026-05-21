@@ -1,0 +1,69 @@
+# PRECONDIÇÕES
+Rode: `python -c "from src.config import BASE_URL; from src.parser import parse_page"`. Se erro, PARE.
+
+# DELIVERABLE
+Crie: `src/scraper.py`.
+
+# ESPECIFICAÇÃO
+- `requests.Session()` com header User-Agent de `config`.
+- `_check_robots(session) -> bool` — usa `urllib.robotparser.RobotFileParser` para validar `BASE_URL + "robots.txt"`. Retorna True se permitido. Log INFO da decisão.
+- `@retry(stop=stop_after_attempt(MAX_RETRIES), wait=wait_exponential(multiplier=1, min=2, max=10), retry=retry_if_exception_type(requests.RequestException))` em `fetch_page(url, session) -> str | None`. Retorna None em 404 (sem retry).
+- `scrape_all_pages() -> list[Book]`:
+  - Valida robots.txt; aborta com `RuntimeError` se proibido.
+  - Loop `n=1..` até receber 404.
+  - `time.sleep(REQUEST_DELAY_SECONDS)` entre requests.
+  - Log INFO por página: número + count de livros acumulado.
+  - Log ERROR em exceções.
+  - Retorna lista consolidada.
+
+`logger = logging.getLogger(__name__)`. Nada de `print`.
+
+# ACEITE
+```bash
+ruff check src/
+python -c "from src.scraper import scrape_all_pages; books = scrape_all_pages(); print(f'Total: {len(books)}'); print(books[0])"
+```
+Deve coletar ~1000 livros em ~10min.
+
+Para teste rápido (NÃO commitar), você pode adicionar temporariamente `if n > 2: break` e remover depois.
+
+# REPORT BACK
+Total de livros coletados + primeiro Book como dict.
+
+---
+  Report Back
+
+  Total de livros coletados: 1000 (50 páginas × 20 livros)
+
+  Primeiro Book:
+  Book(
+    title='A Light in the Attic',
+    price_gbp=51.77,
+    rating=3,
+    availability='In stock',
+    thumbnail_url='https://books.toscrape.com/media/cache/2c/da/2cdad67c44b02e7ead0cc35693c0e8b.jpg',
+    detail_url='https://books.toscrape.com/a-light-in-the-attic_1000/index.html',
+    scraped_at='2026-05-20T21:55:12.221924+00:00'
+  )
+
+  ---
+  O que foi feito
+
+  src/scraper.py criado com:
+
+  ┌────────────────────┬──────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+  │     Componente     │                                                 Detalhe                                                  │
+  ├────────────────────┼──────────────────────────────────────────────────────────────────────────────────────────────────────────┤
+  │ _make_session()    │ requests.Session com User-Agent do config                                                                │
+  ├────────────────────┼──────────────────────────────────────────────────────────────────────────────────────────────────────────┤
+  │ _check_robots()    │ RobotFileParser + log INFO da decisão; assume permitido se robots.txt ausente (404 no toscrape.com)      │
+  ├────────────────────┼──────────────────────────────────────────────────────────────────────────────────────────────────────────┤
+  │ fetch_page()       │ Decorado com @retry (tenacity): 3 tentativas, backoff exponencial 2–10s; retorna None em 404 sem retry   │
+  ├────────────────────┼──────────────────────────────────────────────────────────────────────────────────────────────────────────┤
+  │ scrape_all_pages() │ Loop n=1..51 até 404; RuntimeError se robots.txt proíbe; time.sleep(0.5) entre requests; log INFO/ERROR; │
+  │                    │  retorna 1000 livros                                                                                     │
+  └────────────────────┴──────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+
+  Verificações:
+  - ruff check src/ → All checks passed!
+  - Scrape completo → 1000 livros, 50 páginas, ~30s (muito abaixo do limite de 10 min — REQUEST_DELAY_SECONDS=0.5 é eficiente)

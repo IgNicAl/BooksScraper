@@ -1,0 +1,265 @@
+# REGRA DE EXECUÇÃO
+Modo AUDITORIA — NÃO modifique nada, NÃO crie arquivos, NÃO instale pacotes além dos necessários para validação. Apenas leia, execute checks e reporte.
+
+Se algum check falhar, registre como FAIL com a mensagem exata do erro. NÃO tente corrigir. NÃO pule checks — execute todos.
+
+# OBJETIVO
+Validar a entrega completa do desafio "Programa Trainee Crawler/RPA & IA" contra a especificação original e as 17 fases planejadas. Produzir relatório estruturado de aderência.
+
+# PRECONDIÇÕES
+Rode na raiz do projeto:
+```bash
+test -d src && test -d tests && test -f pyproject.toml && echo OK
+```
+Se falhar, PARE e reporte "Estrutura mínima ausente".
+
+---
+
+# CHECKS A EXECUTAR
+
+## 1. ESTRUTURA DE ARQUIVOS
+Para cada arquivo abaixo, marque ✅ se existe ou ❌ se ausente:
+
+```
+src/__init__.py
+src/__main__.py
+src/config.py
+src/models.py
+src/parser.py
+src/scraper.py
+src/exporter.py
+src/detail_scraper.py
+src/cache.py
+src/ai_extractor.py
+tests/__init__.py
+tests/test_parser.py
+tests/test_exporter.py
+tests/test_detail_scraper.py
+tests/test_ai_extractor.py
+tests/fixtures/sample_page.html
+tests/fixtures/sample_detail.html
+Dockerfile
+.dockerignore
+docker-compose.yml
+.gitlab-ci.yml
+Makefile
+.pre-commit-config.yaml
+pyproject.toml
+requirements.txt
+requirements-dev.txt
+.gitignore
+README.md
+AI_USAGE.md
+LICENSE
+docs/architecture.md
+HANDOFF.md
+```
+
+## 2. QUALIDADE DE CÓDIGO
+
+```bash
+ruff check src/ tests/
+```
+Reporte: PASS se sair sem erros, FAIL com contagem se houver.
+
+```bash
+grep -rn "print(" src/ | grep -v "# " | grep -v "logger"
+```
+Reporte: PASS se vazio (nenhum print), FAIL listando ocorrências.
+
+```bash
+grep -rn "except:" src/
+```
+Reporte: PASS se vazio (nenhum except pelado), FAIL listando.
+
+```bash
+grep -c "def " src/parser.py src/scraper.py src/exporter.py
+```
+Reporte contagem de funções por módulo.
+
+## 3. IMPORTS E SINTAXE
+
+```bash
+python -c "from src.config import BASE_URL, USER_AGENT, REQUEST_DELAY_SECONDS"
+python -c "from src.models import Book"
+python -c "from src.parser import parse_page, parse_book, parse_rating, parse_price"
+python -c "from src.scraper import scrape_all_pages, fetch_page"
+python -c "from src.exporter import export_json, export_csv"
+python -c "from src.__main__ import main"
+```
+Reporte cada import como PASS ou FAIL.
+
+Se Fases 13-15 foram executadas:
+```bash
+python -c "from src.detail_scraper import parse_detail, fetch_and_parse_detail"
+python -c "from src.cache import get, set"
+python -c "from src.ai_extractor import enrich_with_llm"
+```
+
+## 4. TESTES
+
+```bash
+pytest -v 2>&1 | tail -40
+```
+Reporte:
+- Total de testes coletados
+- Total PASS / FAIL / SKIP
+- Cobertura total (linha "TOTAL ... %")
+- Cobertura por módulo de `src/`
+- PASS geral se cobertura >= 80% E nenhum FAIL
+
+## 5. SCRAPER FUNCIONAL (smoke test rápido)
+
+```bash
+timeout 30 python -c "
+import logging
+logging.basicConfig(level=logging.INFO)
+from src.scraper import fetch_page, _check_robots
+import requests
+session = requests.Session()
+session.headers['User-Agent'] = 'Audit/1.0'
+print('robots:', _check_robots(session))
+html = fetch_page('https://books.toscrape.com/catalogue/page-1.html', session)
+print('HTML length:', len(html) if html else None)
+from src.parser import parse_page
+books = parse_page(html, 'https://books.toscrape.com/')
+print('Books on page 1:', len(books))
+print('First book:', books[0])
+"
+```
+Reporte: PASS se imprimir 20 books com campos válidos, FAIL com a saída.
+
+## 6. OUTPUTS GERADOS
+
+```bash
+ls -lh output/ 2>/dev/null
+test -f output/books.json && python -c "import json; d=json.load(open('output/books.json')); print(f'JSON books: {len(d)}')" || echo "books.json AUSENTE"
+test -f output/books.csv && wc -l output/books.csv || echo "books.csv AUSENTE"
+```
+Reporte: PASS se ~1000 livros no JSON e ~1001 linhas no CSV.
+
+## 7. DOCKER
+
+```bash
+docker build -t books-scraper:audit . 2>&1 | tail -20
+docker images books-scraper:audit --format "Tamanho: {{.Size}}"
+```
+Reporte: PASS se build sucede, tamanho da imagem, FAIL com erro se falhar.
+
+```bash
+grep -E "^(FROM|USER|EXPOSE|HEALTHCHECK|ENTRYPOINT)" Dockerfile
+```
+Reporte conteúdo. Valide:
+- Multi-stage (2x FROM): PASS/FAIL
+- USER não-root: PASS/FAIL
+- EXPOSE ausente (intencional): PASS/FAIL
+- ENTRYPOINT presente: PASS/FAIL
+
+## 8. CI/CD YAML
+
+```bash
+python -c "import yaml; data=yaml.safe_load(open('.gitlab-ci.yml')); print('Stages:', data.get('stages')); print('Jobs:', [k for k in data.keys() if k not in ('stages','variables','cache','default')])"
+```
+Reporte stages e jobs.
+
+Valide presença:
+- stage `lint` PASS/FAIL
+- stage `test` PASS/FAIL
+- stage `build` com docker:dind PASS/FAIL
+- stage `deploy` restrito a `main` PASS/FAIL
+- cache global configurado PASS/FAIL
+
+## 9. DOCUMENTAÇÃO
+
+```bash
+test -f README.md && wc -l README.md
+grep -c "^## " README.md
+grep -E "^## " README.md
+```
+Valide presença das seções obrigatórias:
+- "Visão Geral"
+- "Stack"
+- "Arquitetura" (com bloco mermaid)
+- "Como rodar" (local/Docker/compose)
+- "Schema"
+- "Pipeline CI/CD"
+- "Decisões técnicas"
+- "Uso de IA"
+
+```bash
+grep -c "^####" AI_USAGE.md
+grep -q "Onde a IA falhou" AI_USAGE.md && echo "Seção de falhas: PRESENTE" || echo "Seção de falhas: AUSENTE"
+```
+Reporte: PASS se >=5 prompts documentados E seção de falhas presente.
+
+```bash
+grep -q "mermaid" README.md && echo "Diagrama Mermaid: PRESENTE" || echo "AUSENTE"
+test -f docs/architecture.md && grep -c "mermaid" docs/architecture.md
+```
+
+## 10. HANDOFF.md
+
+```bash
+test -f HANDOFF.md && grep -c "^## Fase " HANDOFF.md
+grep -E "^## Fase " HANDOFF.md
+```
+Reporte número de fases registradas. PASS se >= 10 fases (mínimo razoável).
+
+```bash
+grep -c "Problema " HANDOFF.md
+grep -c "Causa raiz" HANDOFF.md
+```
+Reporte. Indica nível de transparência operacional.
+
+## 11. AI INTEGRATION (se aplicável — Fases 13-15)
+
+```bash
+test -f src/ai_extractor.py && python -c "
+import os
+os.environ.pop('ANTHROPIC_API_KEY', None)
+from src.ai_extractor import enrich_with_llm
+result = enrich_with_llm('')
+assert result == {}, f'Expected empty dict, got {result}'
+print('Graceful skip sem API key: PASS')
+"
+```
+
+```bash
+test -f .cache/llm.db && echo "Cache SQLite: PRESENTE" || echo "Cache SQLite: AUSENTE (ok se não rodou com AI ainda)"
+```
+
+```bash
+grep -q "anthropic" requirements.txt && echo "Dep anthropic: DECLARADA" || echo "AUSENTE"
+```
+
+---
+
+# MAPEAMENTO PARA CRITÉRIOS DO DESAFIO
+
+Após executar todos os checks acima, produza esta tabela final:
+
+```
+| Critério (peso)              | Score est. | Evidências                                       |
+|------------------------------|------------|--------------------------------------------------|
+| Funcionalidade (30%)         | X/30       | <quais checks passaram/falharam>                 |
+| Qualidade Técnica (25%)      | X/25       | <ruff, tratamento erro, robots.txt, multi-stage> |
+| Documentação (20%)           | X/20       | <README seções, diagrama, schema documentado>    |
+| Uso de IA (15%)              | X/15       | <AI_USAGE.md, ai_extractor funcional>            |
+| Diferenciais (10%)           | X/10       | <multi-stage, cache, compose, LLM>               |
+| **TOTAL ESTIMADO**           | **X/100**  |                                                  |
+```
+
+# FORMATO DE REPORT FINAL
+
+Produza relatório estruturado em Markdown com:
+
+1. **Resumo Executivo** — 3 linhas: total de PASS, total de FAIL, score estimado
+2. **Lista de FAILs críticos** — top 5 itens que precisam atenção
+3. **Lista de FAILs menores** — restante
+4. **Tabela de critérios** acima
+5. **Recomendações concretas** — para cada FAIL, qual fase reexecutar ou qual correção pontual aplicar
+
+NÃO execute correções. Apenas reporte.
+
+# REPORT BACK
+Cole o relatório completo no chat. NÃO atualize HANDOFF.md nesta auditoria (read-only).

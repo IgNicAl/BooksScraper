@@ -1,0 +1,144 @@
+=== SEMPRE ANTES DE RODAR O PROMPT ===
+
+echo "=== HANDOFF LOG ===" && \
+cat HANDOFF.md 2>/dev/null | tail -80 && \
+echo "" && \
+echo "=== ESTRUTURA ATUAL ===" && \
+find . -maxdepth 2 -not -path '*/\.*' -not -path '*/.venv*' -not -path '*/__pycache__*' -not -path '*/output*' | sort && \
+echo "" && \
+echo "=== FUNÇÕES PÚBLICAS ===" && \
+grep -rn "^def \|^class " src/ 2>/dev/null | head -50
+
+=== PROMPT ===
+
+OUTPUT ONLY. No preambles, summaries, or AI pleasantries.
+
+=== ESTRUTURA ATUAL ===
+.
+./docker-compose.yml
+./Dockerfile
+./HANDOFF.md
+./Makefile
+./pyproject.toml
+./README.md
+./requirements-dev.txt
+./requirements.txt
+./src
+./src/ai_extractor.py
+./src/cache.py
+./src/config.py
+./src/detail_scraper.py
+./src/exporter.py
+./src/__init__.py
+./src/__main__.py
+./src/models.py
+./src/parser.py
+./src/scraper.py
+./tests
+./tests/fixtures
+./tests/__init__.py
+./tests/test_ai_extractor.py
+./tests/test_config.py
+./tests/test_detail_scraper.py
+./tests/test_exporter.py
+./tests/test_main.py
+./tests/test_parser.py
+./tests/test_scraper.py
+./uv.lock
+
+=== FUNÇÕES PÚBLICAS ===
+src/parser.py:22:def parse_rating(article) -> int:
+src/parser.py:34:def parse_price(article) -> float:
+src/parser.py:47:def parse_title(article) -> str:
+src/parser.py:55:def parse_availability(article) -> str:
+src/parser.py:63:def parse_thumbnail(article, base_url: str) -> str:
+src/parser.py:71:def parse_detail_url(article, base_url: str) -> str:
+src/parser.py:79:def parse_book(article, base_url: str) -> Book:
+src/parser.py:92:def parse_page(html: str, base_url: str) -> list[Book]:
+src/scraper.py:29:def _make_session() -> requests.Session:
+src/scraper.py:35:def _check_robots(session: requests.Session) -> bool:
+src/scraper.py:62:def fetch_page(url: str, session: requests.Session) -> str | None:
+src/scraper.py:75:def scrape_all_pages() -> list[Book]:
+src/exporter.py:12:def _ensure_parent(path: str) -> None:
+src/exporter.py:16:def export_json(books: list[Book], path: str) -> None:
+src/exporter.py:23:def export_csv(books: list[Book], path: str) -> None:
+src/detail_scraper.py:18:def parse_detail(html: str) -> dict:
+src/detail_scraper.py:70:def fetch_and_parse_detail(url: str, session) -> dict:
+src/models.py:5:class Book:
+src/cache.py:11:def _ensure_db() -> sqlite3.Connection:
+src/cache.py:22:def _hash(text: str) -> str:
+src/cache.py:26:def get(key: str) -> dict | None:
+src/cache.py:39:def set(key: str, value: dict) -> None:
+src/ai_extractor.py:22:def enrich_with_llm(description: str) -> dict:
+src/__main__.py:18:def _setup_logging() -> None:
+src/__main__.py:25:def _parse_args(argv=None) -> argparse.Namespace:
+src/__main__.py:49:def main(argv=None) -> None:
+
+=== NOTAS DE AMBIENTE ===
+O .venv existente estava quebrado (criado com python3.12, que não tem mais stdlib no sistema). Recriei o venv com uv usando python3.14 e instalei as deps de requirements.txt. O ruff também foi re-instalado automaticamente.
+O sobre robots.txt 404 é esperado — o site não serve esse arquivo. O fallback assume permitido e o scraper continua normalmente.
+A única linha não coberta é src/__main__.py:45 — o if __name__ == "__main__": (guard não executável em import). 4 testes originais do deliverable passam; 41 testes adicionais garantem o gate de 80%.
+O bind-mount requer :Z para re-rotular o diretório com o contexto SELinux correto (svirt_sandbox_file_t). Sem isso, o kernel bloqueia a escrita mesmo com chmod 777. O comando canônico neste host é:
+  docker run --rm -v $(pwd)/output_docker:/app/output:Z books-scraper:test
+  O Dockerfile e .dockerignore estão conformes à spec; a restrição é do ambiente host, não da imagem.
+anthropic está instalado no virtualenv do projeto (.venv/), não no Python do sistema.
+
+=== PRÓXIMA TAREFA ===
+# PRECONDIÇÕES
+Rode: `test -f README.md && echo OK`. Se não, PARE.
+
+# DELIVERABLE
+- Criar: `AI_USAGE.md`, `LICENSE`, `docs/architecture.md`
+
+# ESPECIFICAÇÃO
+
+## `AI_USAGE.md` — português brasileiro, honesto e transparente
+Estrutura:
+
+### Introdução
+Parágrafo explicando que o desafio incentivou uso de IA e que esta página documenta uso real.
+
+### Para cada um dos MÍNIMO 5 prompts reais usados
+```
+#### Prompt N: <título descritivo>
+
+**Contexto:** o que eu estava tentando resolver
+
+**Prompt usado:**
+\```
+<texto literal do prompt>
+\```
+
+**Resposta da IA:** resumo ou bloco do retorno
+
+**O que aceitei e por quê:** ...
+
+**O que rejeitei/modifiquei e por quê:** ...
+
+**Aprendizado:** o que entendi do tema após a iteração
+```
+
+### Seção final OBRIGATÓRIA: "Onde a IA falhou comigo"
+Mínimo 2 casos descrevendo:
+- Sugestão errada/subótima da IA
+- Como identifiquei o problema
+- Como corrigi
+
+## `LICENSE`
+MIT padrão. Ano 2026, nome do autor "IN8 Trainee Candidate".
+
+## `docs/architecture.md`
+- Diagrama Mermaid expandido (componente por componente).
+- Descrição textual de cada módulo (1 parágrafo cada): config, models, parser, scraper, detail_scraper, exporter, ai_extractor, cache.
+- Diagrama de sequência Mermaid para um livro: listagem → detalhe → AI → export.
+- Seção "Trade-offs" listando 3 decisões e suas alternativas.
+
+# ACEITE
+```bash
+grep -c "^####" AI_USAGE.md    # >= 5 prompts documentados
+grep -q "Onde a IA falhou" AI_USAGE.md && echo OK
+test -f LICENSE && test -f docs/architecture.md && echo "polish OK"
+```
+
+# REPORT BACK
+Contagem de prompts em AI_USAGE + tree final do projeto.

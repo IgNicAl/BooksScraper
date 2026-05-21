@@ -1,0 +1,82 @@
+# PRECONDIÇÕES
+Rode: `test -f src/scraper.py && test -f src/parser.py && echo OK`. Se não, PARE.
+
+# DELIVERABLE
+- Modificar: `src/models.py` (estender Book)
+- Criar: `src/detail_scraper.py`
+- Criar: `tests/fixtures/sample_detail.html`
+- Criar: `tests/test_detail_scraper.py`
+
+# ESPECIFICAÇÃO
+
+## Estender `Book`
+Adicionar campos com defaults:
+```python
+description: str = ""
+upc: str = ""
+tax_gbp: float = 0.0
+num_reviews: int = 0
+category: str = ""
+```
+
+## `src/detail_scraper.py`
+- `parse_detail(html: str) -> dict` — funções puras:
+  - `description` — `div#product_description` + próximo `<p>` (se existir).
+  - `upc`, `tax_gbp`, `num_reviews` — tabela `table.table-striped`, linhas `th` → `td`.
+  - `category` — `ul.breadcrumb li:nth-child(3) a`.
+- `fetch_and_parse_detail(url: str, session) -> dict` — reusa `fetch_page` de `scraper.py`.
+
+## Fixture
+```bash
+curl -A "Test" -s https://books.toscrape.com/catalogue/a-light-in-the-attic_1000/index.html -o tests/fixtures/sample_detail.html
+```
+
+## Testes (mínimo 5)
+1. `test_parse_description_extracted`
+2. `test_parse_upc_from_table`
+3. `test_parse_tax_gbp_from_table`
+4. `test_parse_num_reviews_from_table`
+5. `test_parse_category_from_breadcrumb`
+
+# ACEITE
+```bash
+ruff check src/ tests/
+pytest tests/test_detail_scraper.py -v
+```
+
+# REPORT BACK
+Saída do pytest da nova suite + dict completo de `parse_detail` da fixture.
+
+
+  Alterações
+
+  ┌───────────────────────────────────┬───────────────────────────────────────────────────────────────────────────┐
+  │              Arquivo              │                                   Ação                                    │
+  ├───────────────────────────────────┼───────────────────────────────────────────────────────────────────────────┤
+  │ src/models.py                     │ +5 campos com defaults (description, upc, tax_gbp, num_reviews, category) │
+  ├───────────────────────────────────┼───────────────────────────────────────────────────────────────────────────┤
+  │ src/detail_scraper.py             │ Criado — parse_detail() pura + fetch_and_parse_detail()                   │
+  ├───────────────────────────────────┼───────────────────────────────────────────────────────────────────────────┤
+  │ tests/fixtures/sample_detail.html │ Criado via curl (9 279 bytes)                                             │
+  ├───────────────────────────────────┼───────────────────────────────────────────────────────────────────────────┤
+  │ tests/test_detail_scraper.py      │ Criado — 10 testes (5 obrigatórios + 5 edge-cases)                        │
+  └───────────────────────────────────┴───────────────────────────────────────────────────────────────────────────┘
+
+  parse_detail da fixture
+
+  {
+    "description": "It's hard to imagine a world without A Light in the Attic. This now-classic collection of poetry and drawings from Shel ...",
+    "upc": "a897fe39b1053632",
+    "tax_gbp": 0.0,
+    "num_reviews": 0,
+    "category": "Poetry"
+  }
+
+  Cobertura de src/detail_scraper.py — 88%, linhas descobertas
+
+  - L45 — logger.warning de upc (caminho impossível: select_one('th') sempre retorna se o key == 'UPC' match acontece)
+  - L54-55 — logger.warning do bloco Tax com ValueError
+  - L59-60 — logger.warning do bloco Number of reviews com ValueError
+
+  Esses ramos exigem HTML malformado específico (ex: <td>não-numérico</td> em Tax). Os 5 ramos descobertos são defensivos/logging — cobertura
+  aceitável para código de guarda.

@@ -1,0 +1,66 @@
+# PRECONDIÇÕES
+Rode: `test -f src/__main__.py && test -f requirements.txt && echo OK`. Se não, PARE.
+
+# DELIVERABLE
+Crie: `Dockerfile`, `.dockerignore`.
+
+# ESPECIFICAÇÃO
+
+## `Dockerfile` — multi-stage, comente CADA bloco
+```
+# Stage 1: install dependencies in isolated prefix
+FROM python:3.11-slim AS builder
+WORKDIR /build
+COPY requirements.txt .
+RUN pip install --no-cache-dir --prefix=/install -r requirements.txt
+
+# Stage 2: runtime
+FROM python:3.11-slim
+# Create non-root user (UID 1000)
+RUN useradd -m -u 1000 scraper
+# Copy installed packages from builder
+COPY --from=builder /install /usr/local
+WORKDIR /app
+COPY --chown=scraper:scraper src/ ./src/
+# Output volume for scraped data
+VOLUME ["/app/output"]
+USER scraper
+# Batch scraper does NOT listen on any port; EXPOSE intentionally omitted.
+HEALTHCHECK NONE
+ENTRYPOINT ["python", "-m", "src"]
+```
+
+## `.dockerignore`
+`.git`, `.venv`, `__pycache__`, `*.pyc`, `tests/`, `output/`, `.pytest_cache`, `.ruff_cache`, `.idea`, `.vscode`, `*.md`, `Makefile`, `.pre-commit-config.yaml`, `docs/`, `.cache/`.
+
+# ACEITE
+```bash
+docker build -t books-scraper:test .
+docker images books-scraper:test --format "{{.Size}}"
+docker run --rm -v $(pwd)/output_docker:/app/output books-scraper:test
+ls -lh output_docker/
+```
+
+# REPORT BACK
+Tamanho da imagem + contagem de livros gerados no volume.
+
+  ✅ ACEITE COMPLETO
+
+  ┌───────────────────┬──────────────────────────────────────────┐
+  │      Métrica      │                  Valor                   │
+  ├───────────────────┼──────────────────────────────────────────┤
+  │ Tamanho da imagem │ 146 MB                                   │
+  ├───────────────────┼──────────────────────────────────────────┤
+  │ Livros exportados │ 1000 (50 páginas × 20)                   │
+  ├───────────────────┼──────────────────────────────────────────┤
+  │ Arquivos gerados  │ books.json (388.8K) + books.csv (247.6K) │
+  └───────────────────┴──────────────────────────────────────────┘
+
+  ---
+  Nota de ambiente — Fedora + rootless Podman + SELinux:
+  O bind-mount requer :Z para re-rotular o diretório com o contexto SELinux correto (svirt_sandbox_file_t). Sem isso, o kernel
+  bloqueia a escrita mesmo com chmod 777. O comando canônico neste host é:
+
+  docker run --rm -v $(pwd)/output_docker:/app/output:Z books-scraper:test
+
+  O Dockerfile e .dockerignore estão conformes à spec; a restrição é do ambiente host, não da imagem.

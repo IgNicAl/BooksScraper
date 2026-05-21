@@ -1,0 +1,73 @@
+# PRECONDIÇÕES
+Rode: `test -f src/ai_extractor.py && test -f src/detail_scraper.py && echo OK`. Se não, PARE.
+
+# DELIVERABLE
+- Modificar: `src/__main__.py`
+- Criar: `tests/test_ai_extractor.py`
+
+# ESPECIFICAÇÃO
+
+## Modificar `src/__main__.py`
+Adicionar `argparse`:
+- `--no-ai` flag (default False) — pula chamadas LLM
+- `--limit N` (default None) — processa só N livros (debug)
+- `--no-details` flag — pula scraping de página de detalhe
+
+Fluxo:
+1. Scrape listagem.
+2. Se `--limit`, fatie a lista.
+3. Para cada Book, se não `--no-details`, chama `fetch_and_parse_detail` → atualiza campos.
+4. Para cada Book com `description`, se não `--no-ai`, chama `enrich_with_llm` → atualiza campos `ai_*`.
+5. Exporta normalmente.
+
+Log INFO a cada N=50 livros enriquecidos.
+
+## `tests/test_ai_extractor.py`
+Mockar `anthropic.Anthropic` com `unittest.mock.patch`:
+1. `test_enrich_returns_empty_when_no_api_key` (use `monkeypatch.delenv`)
+2. `test_enrich_returns_empty_when_description_empty`
+3. `test_enrich_calls_api_and_returns_parsed_dict` (mock response com JSON válido)
+4. `test_enrich_uses_cache_on_second_call`
+5. `test_enrich_returns_empty_on_invalid_json` (mock retorna texto não-JSON)
+
+# ACEITE
+```bash
+ruff check src/ tests/
+pytest tests/test_ai_extractor.py -v
+python -m src --no-ai --no-details --limit 5    # roda rápido, gera 5 livros básicos
+python -m src --no-ai --limit 3                  # 3 livros com detalhes mas sem AI
+# Se tiver chave:
+# ANTHROPIC_API_KEY=sk-... python -m src --limit 3
+```
+
+# REPORT BACK
+Saída do pytest + `cat output/books.json | python -m json.tool | head -50`.
+
+● All 60 pass. Summary:
+
+  ---
+  src/__main__.py — rewritten with:
+  - _parse_args(argv=None) — --no-ai (flag), --limit N (int), --no-details (flag)
+  - main(argv=None) — 5-step pipeline: scrape → limit slice → detail scrape → AI enrich → export
+  - _LOG_EVERY = 50 progress log for both detail and AI loops
+  - argv param lets tests inject args directly, avoiding sys.argv bleed from pytest
+
+  tests/test_ai_extractor.py — 5 tests, all green:
+
+  ┌──────────────────────────────────────────────────┬─────────────────────────────────────────────────────────────────────────────┐
+  │                       Test                       │                                  Mechanism                                  │
+  ├──────────────────────────────────────────────────┼─────────────────────────────────────────────────────────────────────────────┤
+  │ test_enrich_returns_empty_when_no_api_key        │ monkeypatch.delenv                                                          │
+  ├──────────────────────────────────────────────────┼─────────────────────────────────────────────────────────────────────────────┤
+  │ test_enrich_returns_empty_when_description_empty │ "" and "   "                                                                │
+  ├──────────────────────────────────────────────────┼─────────────────────────────────────────────────────────────────────────────┤
+  │ test_enrich_calls_api_and_returns_parsed_dict    │ patches src.ai_extractor.Anthropic + cache_get/cache_set                    │
+  ├──────────────────────────────────────────────────┼─────────────────────────────────────────────────────────────────────────────┤
+  │ test_enrich_uses_cache_on_second_call            │ cache_get returns None then result; asserts messages.create.call_count == 1 │
+  ├──────────────────────────────────────────────────┼─────────────────────────────────────────────────────────────────────────────┤
+  │ test_enrich_returns_empty_on_invalid_json        │ mock returns non-JSON text → {}                                             │
+  └──────────────────────────────────────────────────┴─────────────────────────────────────────────────────────────────────────────┘
+
+  Key fix: patch target is src.ai_extractor.Anthropic (the locally-bound name from from anthropic import Anthropic), not anthropic.Anthropic.
+
+  tests/test_main.py — updated both existing tests to main(argv=[]) and added fetch_and_parse_detail mock to test_main_success.

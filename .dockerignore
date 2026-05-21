@@ -1,0 +1,15 @@
+.git
+.venv
+__pycache__
+*.pyc
+tests/
+output/
+.pytest_cache
+.ruff_cache
+.idea
+.vscode
+*.md
+Makefile
+.pre-commit-config.yaml
+docs/
+.cache/

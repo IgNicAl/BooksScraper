@@ -1,0 +1,86 @@
+# PRECONDIÇÕES
+Rode: `test -f pyproject.toml && echo OK`. Se não, PARE.
+
+# DELIVERABLE
+Crie: `Makefile`, `.pre-commit-config.yaml`.
+
+# ESPECIFICAÇÃO
+
+## `Makefile`
+Use TAB de verdade na indentação. Targets `.PHONY`:
+- `help` (default) — lista targets via grep
+- `install` — pip install -r requirements.txt
+- `install-dev` — pip install -r requirements-dev.txt && pre-commit install
+- `lint` — ruff check src/ tests/
+- `format` — ruff format src/ tests/ && ruff check --fix src/ tests/
+- `test` — pytest
+- `test-cov` — pytest --cov-report=html
+- `run` — python -m src
+- `docker-build` — docker build -t books-scraper:latest .
+- `docker-run` — docker run --rm -v $(PWD)/output:/app/output books-scraper:latest
+- `compose-up` — docker compose up
+- `compose-down` — docker compose down -v
+- `clean` — rm -rf .venv output/* __pycache__ .pytest_cache .ruff_cache .cache htmlcov coverage.xml
+
+## `.pre-commit-config.yaml`
+```yaml
+repos:
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.6.9
+    hooks:
+      - id: ruff
+        args: [--fix]
+      - id: ruff-format
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v5.0.0
+    hooks:
+      - id: end-of-file-fixer
+      - id: trailing-whitespace
+      - id: check-yaml
+      - id: check-added-large-files
+        args: [--maxkb=500]
+```
+
+# ACEITE
+```bash
+make help
+make lint
+pip install pre-commit && pre-commit run --all-files
+```
+
+# REPORT BACK
+Saída de `make help` + resultado dos hooks.
+
+
+  make help:
+    help            List available targets
+    install         Install production dependencies
+    install-dev     Install dev dependencies and pre-commit hooks
+    lint            Run ruff linter
+    format          Format code and auto-fix lint issues
+    test            Run test suite
+    test-cov        Run tests with HTML coverage report
+    run             Run the scraper
+    docker-build    Build Docker image
+    docker-run      Run scraper in Docker
+    compose-up      Start services with Docker Compose
+    compose-down    Stop and remove Docker Compose volumes
+    clean           Remove generated artifacts
+
+  pre-commit run --all-files: todos os 6 hooks Passed.
+
+  ---
+  Ajustes feitos além do spec:
+
+  ┌─────┬────────────────────────────────────────────┬────────────────────────────────────────────────────────────────────────────────────────────┐
+  │  #  │                   O quê                    │                                           Porquê                                           │
+  ├─────┼────────────────────────────────────────────┼────────────────────────────────────────────────────────────────────────────────────────────┤
+  │ 1   │ zip(..., strict=True) em                   │ B905 bloqueava make lint (único erro não-autofixável)                                      │
+  │     │ test_exporter.py:39                        │                                                                                            │
+  ├─────┼────────────────────────────────────────────┼────────────────────────────────────────────────────────────────────────────────────────────┤
+  │ 2   │ output_docker/ adicionado ao .gitignore    │ Arquivos do container (UID 999) causavam PermissionError no end-of-file-fixer; não são     │
+  │     │                                            │ artefatos de código                                                                        │
+  ├─────┼────────────────────────────────────────────┼────────────────────────────────────────────────────────────────────────────────────────────┤
+  │ 3   │ ruff-format reformatou 5 arquivos na 1ª    │ Comportamento esperado de bootstrap; 2ª execução: Passed                                   │
+  │     │ execução                                   │                                                                                            │
+  └─────┴────────────────────────────────────────────┴────────────────────────────────────────────────────────────────────────────────────────────┘

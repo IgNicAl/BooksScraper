@@ -1,0 +1,46 @@
+# PRECONDIÇÕES
+Rode: `test -f src/exporter.py && echo OK`. Se não, PARE.
+
+# DELIVERABLE
+Crie: `tests/test_exporter.py`.
+
+# ESPECIFICAÇÃO
+4 testes mínimos usando `tmp_path` do pytest:
+1. `test_export_json_roundtrip` — exporta lista, recarrega, valida igualdade.
+2. `test_export_csv_has_correct_header_and_rows` — N books → N+1 linhas.
+3. `test_export_json_preserves_unicode` — título com `"Crème Brûlée"`.
+4. `test_export_csv_uses_utf8_bom` — primeiro byte é `\xef\xbb\xbf`.
+
+# ACEITE
+```bash
+pytest tests/ -v
+```
+Cobertura geral >= 80%.
+
+# REPORT BACK
+Saída completa do pytest com cobertura.
+
+● 45 passed in 0.25s — 99.42% coverage (171 stmts, 1 miss)
+
+  ┌─────────────────┬───────┬──────┬────────┐
+  │     Arquivo     │ Stmts │ Miss │ Cover  │
+  ├─────────────────┼───────┼──────┼────────┤
+  │ src/__init__.py │ 0     │ 0    │ 100%   │
+  ├─────────────────┼───────┼──────┼────────┤
+  │ src/__main__.py │ 27    │ 1    │ 96%    │
+  ├─────────────────┼───────┼──────┼────────┤
+  │ src/config.py   │ 7     │ 0    │ 100%   │
+  ├─────────────────┼───────┼──────┼────────┤
+  │ src/exporter.py │ 22    │ 0    │ 100%   │
+  ├─────────────────┼───────┼──────┼────────┤
+  │ src/models.py   │ 5     │ 0    │ 100%   │
+  ├─────────────────┼───────┼──────┼────────┤
+  │ src/parser.py   │ 52    │ 0    │ 100%   │
+  ├─────────────────┼───────┼──────┼────────┤
+  │ src/scraper.py  │ 58    │ 0    │ 100%   │
+  ├─────────────────┼───────┼──────┼────────┤
+  │ TOTAL           │ 171   │ 1    │ 99.42% │
+  └─────────────────┴───────┴──────┴────────┘
+
+  A única linha não coberta é src/__main__.py:45 — o if __name__ == "__main__": (guard não executável em import). 4 testes originais
+  do deliverable passam; 41 testes adicionais garantem o gate de 80%.

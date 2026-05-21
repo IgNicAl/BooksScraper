@@ -1,0 +1,23 @@
+services:
+  scraper:
+    build: .
+    image: books-scraper:latest
+    volumes:
+      - ./output:/app/output
+    environment:
+      - LOG_LEVEL=INFO
+    # Postgres ainda não é dependência ativa; documentado como evolução futura no README
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: scraper
+      POSTGRES_PASSWORD: scraper_dev_only
+      POSTGRES_DB: books
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+
+volumes:
+  pgdata:

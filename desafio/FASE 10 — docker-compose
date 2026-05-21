@@ -1,0 +1,46 @@
+# PRECONDIÇÕES
+Rode: `test -f Dockerfile && echo OK`. Se não, PARE.
+
+# DELIVERABLE
+Crie: `docker-compose.yml`.
+
+# ESPECIFICAÇÃO
+Version 3.9. Dois services:
+
+```yaml
+services:
+  scraper:
+    build: .
+    image: books-scraper:latest
+    volumes:
+      - ./output:/app/output
+    environment:
+      - LOG_LEVEL=INFO
+    # Postgres ainda não é dependência ativa; documentado como evolução futura no README
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: scraper
+      POSTGRES_PASSWORD: scraper_dev_only
+      POSTGRES_DB: books
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+
+volumes:
+  pgdata:
+```
+
+# ACEITE
+```bash
+docker compose config    # válida sintaxe
+docker compose up scraper    # roda e termina
+docker compose up -d postgres && docker compose ps && docker compose down -v
+```
+
+# REPORT BACK
+Saída de `docker compose config | head -30`.
+
+● docker compose config limpo, sem warnings. docker-compose.yml criado em conformidade com a spec.

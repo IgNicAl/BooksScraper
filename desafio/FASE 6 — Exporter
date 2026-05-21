@@ -1,0 +1,29 @@
+# PRECONDIÇÕES
+Rode: `python -c "from src.models import Book"`. Se erro, PARE.
+
+# DELIVERABLE
+Crie: `src/exporter.py`.
+
+# ESPECIFICAÇÃO
+- `export_json(books: list[Book], path: str) -> None` — `json.dump` com `indent=2`, `ensure_ascii=False`, encoding UTF-8.
+- `export_csv(books: list[Book], path: str) -> None` — `csv.DictWriter`, encoding `utf-8-sig` (BOM para Excel), `quoting=csv.QUOTE_MINIMAL`. Header da `Book` dataclass via `fields()`.
+- Criar diretório pai se não existir (`pathlib.Path(path).parent.mkdir(parents=True, exist_ok=True)`).
+- Logar count + path ao final de cada export.
+
+# ACEITE
+```bash
+ruff check src/
+python -c "
+from src.models import Book
+from src.exporter import export_json, export_csv
+books = [Book('Tëst', 9.99, 5, 'In stock', 't.jpg', 'd.html', '2025-01-01T00:00:00Z')]
+export_json(books, '/tmp/test.json')
+export_csv(books, '/tmp/test.csv')
+import json; print(json.load(open('/tmp/test.json')))
+"
+cat /tmp/test.csv
+```
+
+# REPORT BACK
+Saída dos dois arquivos gerados.
+

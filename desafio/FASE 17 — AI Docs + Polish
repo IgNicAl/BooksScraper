@@ -1,0 +1,58 @@
+# PRECONDIÇÕES
+Rode: `test -f README.md && echo OK`. Se não, PARE.
+
+# DELIVERABLE
+- Criar: `AI_USAGE.md`, `LICENSE`, `docs/architecture.md`
+
+# ESPECIFICAÇÃO
+
+## `AI_USAGE.md` — português brasileiro, honesto e transparente
+Estrutura:
+
+### Introdução
+Parágrafo explicando que o desafio incentivou uso de IA e que esta página documenta uso real.
+
+### Para cada um dos MÍNIMO 5 prompts reais usados
+```
+#### Prompt N: <título descritivo>
+
+**Contexto:** o que eu estava tentando resolver
+
+**Prompt usado:**
+\```
+<texto literal do prompt>
+\```
+
+**Resposta da IA:** resumo ou bloco do retorno
+
+**O que aceitei e por quê:** ...
+
+**O que rejeitei/modifiquei e por quê:** ...
+
+**Aprendizado:** o que entendi do tema após a iteração
+```
+
+### Seção final OBRIGATÓRIA: "Onde a IA falhou comigo"
+Mínimo 2 casos descrevendo:
+- Sugestão errada/subótima da IA
+- Como identifiquei o problema
+- Como corrigi
+
+## `LICENSE`
+MIT padrão. Ano 2026, nome do autor "IN8 Trainee Candidate".
+
+## `docs/architecture.md`
+- Diagrama Mermaid expandido (componente por componente).
+- Descrição textual de cada módulo (1 parágrafo cada): config, models, parser, scraper, detail_scraper, exporter, ai_extractor, cache.
+- Diagrama de sequência Mermaid para um livro: listagem → detalhe → AI → export.
+- Seção "Trade-offs" listando 3 decisões e suas alternativas.
+
+# ACEITE
+```bash
+grep -c "^####" AI_USAGE.md    # >= 5 prompts documentados
+grep -q "Onde a IA falhou" AI_USAGE.md && echo OK
+test -f LICENSE && test -f docs/architecture.md && echo "polish OK"
+```
+
+# REPORT BACK
+Contagem de prompts em AI_USAGE + tree final do projeto.
