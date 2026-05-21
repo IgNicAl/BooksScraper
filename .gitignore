@@ -9,6 +9,9 @@ dist/
 build/
 *.whl
 
+# Environment (secrets)
+.env
+
 # Virtual environment
 .venv/
 

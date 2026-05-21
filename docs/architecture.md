@@ -5,7 +5,7 @@
 ```mermaid
 graph TD
     subgraph Entrypoint
-        MAIN["src/__main__.py\n_parse_args()\nmain()"]
+        MAIN["src/__main__.py\nload_dotenv()\n_parse_args()\nmain()"]
     end
 
     subgraph Configuração
@@ -28,7 +28,7 @@ graph TD
     subgraph IA
         AIX["src/ai_extractor.py\nenrich_with_llm()"]
         CCH["src/cache.py\n_hash()\nget()\nset()"]
-        LLM[("Anthropic API\nclaude-haiku-4-5")]
+        LLM[("Gemini API\ngemini-2.5-flash-lite")]
         DB[("SQLite\n.cache/llm.db")]
     end
 
@@ -62,6 +62,9 @@ graph TD
 
 ## Descrição dos Módulos
 
+### `src/__main__.py`
+Entrypoint do CLI (`python -m src`). Na importação do módulo, `load_dotenv()` lê o arquivo `.env` na raiz do projeto (via `python-dotenv`) sem sobrescrever variáveis já definidas no shell. Credenciais como `GEMINI_API_KEY` ficam disponíveis para `ai_extractor` via `os.getenv`. Com IA ativa e chave definida, `validate_gemini_api_key()` roda antes do scraping; chave inválida encerra o processo. O template versionado é [`.env.example`](../.env.example); o `.env` real está no `.gitignore`.
+
 ### `src/config.py`
 Centraliza todas as constantes de configuração do projeto em um único lugar: URL base do site alvo (`BASE_URL`), cabeçalho `User-Agent` para identificação educada nas requisições, delay entre páginas (`REQUEST_DELAY_SECONDS`), número máximo de tentativas de retry (`MAX_RETRIES`) e diretório de saída (`OUTPUT_DIR`). Nenhum outro módulo hardcodeia valores — todos importam de `config`. Isso facilita ajustes sem busca global no código.
 
@@ -81,7 +84,7 @@ Extrai dados da página individual de cada livro. `parse_detail()` é uma funç�
 Serializa a lista de `Book`s para os formatos de saída. `export_json()` usa `json.dump()` com `indent=2` e `ensure_ascii=False` para preservar caracteres Unicode. `export_csv()` usa `csv.DictWriter` com os campos derivados de `dataclasses.fields(Book)`, garantindo que o cabeçalho sempre reflita a estrutura atual do modelo. Ambas as funções chamam `_ensure_parent()` para criar o diretório de saída se necessário.
 
 ### `src/ai_extractor.py`
-Integra o Anthropic SDK para enriquecimento semântico dos livros. `enrich_with_llm()` recebe a descrição textual e retorna um `dict` com `genre`, `mood`, `target_audience` e `themes`. Implementa três camadas de proteção: guard de API key ausente (`ANTHROPIC_API_KEY` não definida → retorna `{}`), cache hit via SHA256 da descrição (evita chamadas repetidas), e `try/except` genérico que retorna `{}` em qualquer falha de rede ou parsing de JSON. O prompt de sistema instrui o modelo a retornar apenas JSON válido, sem markdown.
+Integra a Gemini API via HTTP REST para enriquecimento semântico dos livros. `enrich_with_llm()` recebe a descrição textual e retorna um `dict` com `genre`, `mood`, `target_audience` e `themes`. Implementa três camadas de proteção: guard de API key ausente (`GEMINI_API_KEY` não definida → retorna `{}`), cache hit via SHA256 de provedor/modelo/descrição (evita chamadas repetidas), e `try/except` que retorna `{}` em falhas de rede ou parsing de JSON. A chamada usa saída estruturada em `application/json`.
 
 ### `src/cache.py`
 Camada de cache persistente em SQLite para resultados do LLM. `_ensure_db()` cria o arquivo `.cache/llm.db` e a tabela `cache(key, value, created_at)` na primeira execução (idempotente via `CREATE TABLE IF NOT EXISTS`). `_hash()` gera SHA256 hexadecimal da string de entrada, usado como chave. `get()` desserializa JSON do banco ou retorna `None` em cache miss. `set()` serializa o dict como JSON e persiste com timestamp ISO-8601. O padrão "cache aside" reduz custos de API em execuções repetidas sobre o mesmo corpus de livros.
@@ -99,14 +102,14 @@ sequenceDiagram
     participant DET as detail_scraper
     participant AIX as ai_extractor
     participant CCH as cache
-    participant LLM as Anthropic API
+    participant LLM as Gemini API
     participant EXP as exporter
 
     CLI->>MAIN: python -m src
     MAIN->>SCRL: scrape_all_pages()
     loop para cada página
         SCRL->>SCRL: fetch_page(page_url)
-        SCRL->>PRSR: parse_page(html, base_url)
+        SCRL->>PRSR: parse_page(html, page_url)
         PRSR-->>SCRL: list[Book]
     end
     SCRL-->>MAIN: list[Book] (1000 livros)
@@ -127,7 +130,7 @@ sequenceDiagram
             CCH-->>AIX: {genre, mood, ...}
         else cache miss
             CCH-->>AIX: None
-            AIX->>LLM: messages.create(...)
+            AIX->>LLM: generateContent(...)
             LLM-->>AIX: JSON {genre, mood, target_audience, themes}
             AIX->>CCH: set(key, result)
         end

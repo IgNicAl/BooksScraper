@@ -24,13 +24,13 @@ Estrutura obrigatória (seções em ordem):
 5. **Quickstart — Rodando localmente sem Docker** — blocos `bash` copiáveis
 6. **Quickstart — Rodando com Docker**
 7. **Quickstart — Rodando com docker-compose**
-8. **Variáveis de Ambiente** — tabela: nome, obrigatória, default, descrição. Inclui `ANTHROPIC_API_KEY`, `LOG_LEVEL`.
+8. **Variáveis de Ambiente** — tabela: nome, obrigatória, default, descrição. Inclui `GEMINI_API_KEY`, `GEMINI_MODEL`, `LOG_LEVEL`.
 9. **CLI Flags** — tabela: `--no-ai`, `--no-details`, `--limit N`
 10. **Schema dos Dados** — tabela campo×tipo×exemplo×descrição. JSON exemplo (1 livro completo) + CSV (header + 2 linhas).
 11. **Estrutura do Projeto** — árvore comentada
 12. **Pipeline CI/CD** — parágrafo por stage (lint, test, build, deploy)
-13. **Decisões Técnicas** — bullets cobrindo: BS4+lxml vs Scrapy, delay 0.5s, User-Agent identificável, robots.txt, retry exponencial com tenacity, dataclass vs Pydantic, multi-stage Docker, ausência de EXPOSE, cache SQLite para LLM, escolha de Haiku
-14. **Custos Estimados (AI)** — tabela: 1000 livros × tokens médios × preço Haiku
+13. **Decisões Técnicas** — bullets cobrindo: BS4+lxml vs Scrapy, delay 0.5s, User-Agent identificável, robots.txt, retry exponencial com tenacity, dataclass vs Pydantic, multi-stage Docker, ausência de EXPOSE, cache SQLite para LLM, escolha de Gemini Flash-Lite
+14. **Custos Estimados (AI)** — tabela: 1000 livros × tokens médios × preço Gemini Flash-Lite
 15. **O Que Eu Faria Com Mais Tempo** — bullets: Playwright, persistência Postgres real, OpenTelemetry, dedup por hash, circuit breaker, métricas Prometheus, deploy ECS Fargate real
 16. **Uso de IA no Desafio** — parágrafo de resumo + link para `AI_USAGE.md`
 17. **Licença**

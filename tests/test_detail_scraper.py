@@ -48,6 +48,15 @@ def test_parse_tax_gbp_from_table(parsed: dict) -> None:
     assert parsed["tax_gbp"] == 0.0
 
 
+def test_parse_tax_gbp_mojibake_pound_sign() -> None:
+    html = """
+    <html><body>
+      <table class="table-striped"><tr><th>Tax</th><td>Â£0.00</td></tr></table>
+    </body></html>
+    """
+    assert parse_detail(html)["tax_gbp"] == 0.0
+
+
 # ---------------------------------------------------------------------------
 # 4. num_reviews
 # ---------------------------------------------------------------------------

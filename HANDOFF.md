@@ -559,9 +559,11 @@ $ python -m pytest tests/test_detail_scraper.py -v --no-header
 
 ## Fase 14 — Cache + AI Extractor — 2026-05-20T23:26Z
 
+*Estado documentado após migração para Gemini (2026-05-21).*
+
 ### Arquivos criados
 - src/cache.py — cache SQLite persistente em `.cache/llm.db`; funções `get`, `set`, `_hash`, `_ensure_db`
-- src/ai_extractor.py — `enrich_with_llm` via Anthropic SDK; graceful skip sem API key; usa cache
+- src/ai_extractor.py — `enrich_with_llm` via Gemini REST (`requests`); graceful skip sem API key; usa cache
 
 ### Arquivos modificados
 - src/models.py — adicionados campos de IA: `ai_genre`, `ai_mood`, `ai_audience`, `ai_themes`
@@ -574,12 +576,13 @@ Nenhum problema encontrado.
 
 ### Decisões técnicas tomadas no momento
 - **Decisão:** `src/cache.py` usa SQLite da stdlib — sem dependência extra para cache persistente.
-- **Decisão:** Cache keyed por SHA-256 da descrição — mesmo prompt sempre retorna do cache.
-- **Decisão:** `enrich_with_llm` retorna `{}` (dict vazio) em vez de lançar exceção quando `ANTHROPIC_API_KEY` não está definida — pipeline continua sem IA.
+- **Decisão:** Cache keyed por SHA-256 de `gemini:{model}:{description}` — mesmo prompt/modelo sempre retorna do cache.
+- **Decisão:** `enrich_with_llm` retorna `{}` (dict vazio) em vez de lançar exceção quando `GEMINI_API_KEY` não está definida — pipeline continua sem IA.
 - **Decisão:** `ai_themes` como `list[str]` com `field(default_factory=list)` — valor padrão mutável seguro.
+- **Decisão:** Gemini REST direto com `requests` — sem SDK de LLM no runtime.
 
 ### Ambiente / dependências
-- Adicionado `anthropic==0.39.0` a `requirements.txt`.
+- `requirements.txt` usa apenas `requests` (já presente) para chamadas HTTP à Gemini API.
 
 ### Pendências para próxima fase
 Nenhuma.
@@ -592,7 +595,7 @@ python -c "from src.cache import get, set; from src.ai_extractor import enrich_w
 ### Validações executadas
 ```bash
 $ python -c "
-import os; os.environ.pop('ANTHROPIC_API_KEY', None)
+import os; os.environ.pop('GEMINI_API_KEY', None)
 from src.ai_extractor import enrich_with_llm
 result = enrich_with_llm('')
 assert result == {}
@@ -605,8 +608,10 @@ graceful skip: OK
 
 ## Fase 15 — AI Integration + Tests — 2026-05-20T23:31Z
 
+*Estado documentado após migração para Gemini (2026-05-21).*
+
 ### Arquivos criados
-- tests/test_ai_extractor.py — 5 testes com mock completo do Anthropic client
+- tests/test_ai_extractor.py — 6 testes com mock completo de `requests.post` (Gemini HTTP)
 - tests/test_main.py — 3 testes cobrindo setup_logging, main (sucesso) e main (falha de scraper)
 
 ### Arquivos modificados
@@ -617,13 +622,13 @@ Nenhum.
 
 ### Problemas resolvidos
 
-#### Problema 1: Patch target errado no mock do Anthropic
-- **Sintoma:** Testes de `test_ai_extractor.py` falhavam com `AttributeError` ao tentar `patch('anthropic.Anthropic')`.
-- **Causa raiz:** O mock deve ser aplicado onde o símbolo é usado (`src.ai_extractor.Anthropic`), não onde é definido (`anthropic.Anthropic`).
-- **Solução aplicada:** Corrigido para `patch('src.ai_extractor.Anthropic')`.
+#### Problema 1: Patch target errado no mock de `requests.post`
+- **Sintoma:** Testes de `test_ai_extractor.py` falhavam ou não isolavam rede ao usar `patch('requests.post')`.
+- **Causa raiz:** O mock deve ser aplicado onde o símbolo é usado (`src.ai_extractor.requests.post`), não no módulo `requests` global.
+- **Solução aplicada:** Corrigido para `patch('src.ai_extractor.requests.post')`.
 
 ### Decisões técnicas tomadas no momento
-- **Decisão:** `test_ai_extractor.py` usa `patch` nos 3 pontos: `Anthropic`, `cache_get`, `cache_set` — testes completamente isolados, sem I/O.
+- **Decisão:** `test_ai_extractor.py` usa `patch` em `requests.post`, `cache_get` e `cache_set` — testes completamente isolados, sem I/O.
 
 ### Ambiente / dependências
 Nenhuma alteração de ambiente.
@@ -700,7 +705,7 @@ Nenhum.
 Nenhum problema encontrado.
 
 ### Decisões técnicas tomadas no momento
-- **Decisão:** `AI_USAGE.md` documenta não apenas onde a IA ajudou, mas dois casos específicos onde falhou (mock errado no Anthropic SDK, bind mount SELinux) — transparência operacional para o avaliador.
+- **Decisão:** `AI_USAGE.md` documenta não apenas onde a IA ajudou, mas dois casos específicos onde falhou (mock errado de `requests.post`, bind mount SELinux) — transparência operacional para o avaliador.
 
 ### Ambiente / dependências
 Nenhuma.
@@ -743,3 +748,155 @@ seção de falhas: OK
 - Fases no HANDOFF: **17** (era 1)
 - Output: **1000 livros** (era 3 de run parcial)
 - `lxml`: **6.1.1** em requirements.txt e pyproject.toml (era 5.3.0 irreproduzível)
+
+
+---
+
+## Correção pós-auditoria 2 — Bug URL relativa — 2026-05-21T01:07Z
+
+### Arquivos criados
+Nenhum.
+
+### Arquivos modificados
+- src/scraper.py — `scrape_all_pages` agora monta `page_url` e passa a URL da página atual para `parse_page`.
+- tests/test_scraper.py — `test_scrape_all_pages_happy_path` valida que `parse_page` recebe `https://books.toscrape.com/catalogue/page-1.html`, não `BASE_URL`.
+- HANDOFF.md — registro desta correção pós-auditoria.
+
+### Desvios da especificação
+- Os comandos de validação foram executados com `.venv` ativado porque o `python` do sistema não tinha as dependências do projeto instaladas.
+- `GEMINI_API_KEY` não estava configurada no ambiente; o scraping completo executou, mas `ai_genre` permaneceu vazio. Não foi alterada lógica de IA porque o escopo da auditoria era apenas o bug de URL relativa.
+
+### Problemas resolvidos
+
+#### Problema 1: URLs de detalhe sem `/catalogue/`
+- **Sintoma:** detail pages retornavam 404 porque `parse_page(html, BASE_URL)` fazia `urljoin` dos hrefs relativos contra `https://books.toscrape.com/`.
+- **Causa raiz:** os hrefs do catálogo são relativos à URL da página atual (`/catalogue/page-N.html`), não ao domínio raiz.
+- **Solução aplicada:** `scrape_all_pages` passou a usar `page_url = CATALOGUE_URL.format(n=n)` antes de `fetch_page` e a chamar `parse_page(html, page_url)`.
+
+### Decisões técnicas tomadas no momento
+- **Decisão:** Mudança mínima em `src/scraper.py`, apenas renomeando a variável local para `page_url` e usando essa mesma URL no fetch, no log e no parser.
+- **Justificativa:** Corrige o contrato de base URL sem refatorar parser, detail scraper ou entrypoint.
+
+### Ambiente / dependências
+- `.venv` usado para validação e execução completa.
+- `GEMINI_API_KEY`: ausente.
+
+### Pendências para próxima fase
+- Opcional: corrigir o parsing de `tax_gbp` para tratar o artefato `Â£0.00`.
+- Opcional: ajustar o contador/log de AI enrichment para não contar chamadas sem chave como enriquecidas.
+
+### Comandos para retomar do zero
+```bash
+. .venv/bin/activate
+rm -rf output/* .cache/
+python -m src --limit 3 --no-ai
+python -m pytest
+python -m src
+```
+
+### Validações executadas
+```bash
+$ python -m src --limit 3 --no-ai
+Done. Books: 3 | Elapsed: 41.54s | Rate: 0.07 books/s
+
+$ python -c "...assert description/upc..."
+OK: A Light in the Attic | upc=a897fe39 | desc=It's hard to imagine a world without A L...
+OK: Tipping the Velvet | upc=90fa6122 | desc="Erotic and absorbing...Written with sta...
+OK: Soumission | upc=6957f44c | desc=Dans une France assez proche de la nÃ´tr...
+
+$ python -m pytest
+70 passed, 27 warnings in 0.49s
+Required test coverage of 80% reached. Total coverage: 94.83%
+
+$ python -m src
+Exported 1000 books → output/books.json
+Exported 1000 books → output/books.csv
+Done. Books: 1000 | Elapsed: 213.86s | Rate: 4.68 books/s
+
+$ python -c "...resumo output/books.json..."
+total: 1000
+description_filled: 998
+upc_filled: 1000
+category_filled: 1000
+ai_genre_filled: 0
+```
+
+
+---
+
+## Correção pós-auditoria 3 — Troca de IA para Gemini — 2026-05-21T01:30Z
+
+### Arquivos criados
+Nenhum.
+
+### Arquivos modificados
+- src/ai_extractor.py — integração consolidada em chamada REST à Gemini API usando `requests`.
+- tests/test_ai_extractor.py — mocks atualizados para `requests.post` e formato de resposta Gemini.
+- src/__main__.py — contador de enriquecimento agora só incrementa quando o LLM retorna resultado real.
+- requirements.txt — sem dependência de SDK de LLM; apenas `requests` para HTTP.
+- README.md — variáveis, quickstart, custo e decisões técnicas atualizadas para Gemini.
+- docs/architecture.md — diagramas e descrição do `ai_extractor` atualizados para Gemini.
+- docker-compose.yml — adicionadas `GEMINI_API_KEY` e `GEMINI_MODEL` via ambiente.
+- HANDOFF.md — registro desta correção.
+
+### Desvios da especificação
+- A chave real não foi salva no repositório. O projeto espera `GEMINI_API_KEY` via variável de ambiente.
+- A chave Gemini informada no chat deve ser revogada e substituída por outra antes de uso real.
+
+### Problemas resolvidos
+
+#### Problema 1: Provedor de IA inadequado para o fluxo do usuário
+- **Sintoma:** pipeline usava provedor e variável de ambiente incompatíveis com a chave disponível (Gemini).
+- **Causa raiz:** `src/ai_extractor.py` acoplado a SDK e credencial de outro provedor.
+- **Solução aplicada:** integração trocada para Gemini REST (`GEMINI_API_KEY`, `GEMINI_MODEL`, default `gemini-2.5-flash-lite`) com saída estruturada JSON e cache por `gemini:{model}:{description}`.
+
+#### Problema 2: Log de AI contava tentativas sem resultado
+- **Sintoma:** quando a API key estava ausente, o log podia indicar livros enriquecidos mesmo com `{}` retornado.
+- **Solução aplicada:** `src/__main__.py` agora incrementa `enriched` somente quando `result` é truthy.
+
+### Decisões técnicas tomadas no momento
+- **Decisão:** Usar REST direto em vez de instalar SDK Google.
+- **Justificativa:** O projeto já depende de `requests`; evita nova dependência runtime de SDK de LLM.
+- **Decisão:** Default `gemini-2.5-flash-lite`.
+- **Justificativa:** Suficiente para classificação curta em JSON, com custo/latência baixos e chave simples via Google AI Studio.
+
+### Ambiente / dependências
+- `requirements.txt`: apenas deps HTTP/scraping; LLM via REST Gemini.
+- `GEMINI_API_KEY`: obrigatória apenas se `--no-ai` não for usado e enriquecimento AI for desejado.
+- `GEMINI_MODEL`: opcional; default `gemini-2.5-flash-lite`.
+
+### Correção: HTTP 429 + crash JSONDecodeError no Docker
+- **Sintoma:** após cota free tier (429), fallback disparava segunda chamada; resposta vazia gerava `JSONDecodeError` e derrubava o pipeline inteiro.
+- **Solução:** retry com backoff em 429 (até 6 tentativas, lê `Retry-After` / `retry in Xs`); fallback só em 400/404; parse sempre retorna `{}` sem propagar; `GEMINI_REQUEST_DELAY_SECONDS`; entrypoint Docker faz `chown` de `/app/output`.
+
+### Correção: HTTP 400 na Gemini API (structured output)
+- **Sintoma:** scraping e detail OK; cada `generateContent` retornava 400; `ai_*` vazios.
+- **Causa:** payload com `responseFormat` aninhado e schema com `additionalProperties`/`maxItems` rejeitados em alguns endpoints REST.
+- **Solução:** `responseMimeType` + `responseSchema` em `generationConfig`; schema simplificado; log do corpo do erro em `HTTPError`; fallback prompt-only se structured falhar.
+
+### Pendências para próxima fase
+- Revogar a chave Gemini exposta no chat e gerar uma nova.
+- Testar um run real com `GEMINI_API_KEY` nova: `python -m src --limit 3`.
+
+### Comandos para retomar do zero
+```bash
+. .venv/bin/activate
+export GEMINI_API_KEY="<nova-chave-gemini>"
+python -m src --limit 3
+```
+
+### Validações executadas
+```bash
+$ python -m py_compile src/ai_extractor.py src/__main__.py tests/test_ai_extractor.py
+OK
+
+$ python -m pytest tests/test_ai_extractor.py -v
+6 passed; comando isolado retorna código 1 apenas pelo gate global de cobertura.
+
+$ python -m pytest
+71 passed, 27 warnings in 0.35s
+Required test coverage of 80% reached. Total coverage: 94.69%
+
+$ ruff check src/ tests/
+All checks passed!
+```

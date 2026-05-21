@@ -2,10 +2,15 @@ services:
   scraper:
     build: .
     image: books-scraper:latest
+    env_file:
+      - .env
     volumes:
       - ./output:/app/output
     environment:
       - LOG_LEVEL=INFO
+      - GEMINI_API_KEY=${GEMINI_API_KEY:-}
+      - GEMINI_MODEL=${GEMINI_MODEL:-gemini-2.5-flash-lite}
+      - GEMINI_REQUEST_DELAY_SECONDS=${GEMINI_REQUEST_DELAY_SECONDS:-6}
     # Postgres ainda não é dependência ativa; documentado como evolução futura no README
 
   postgres:

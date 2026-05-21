@@ -132,6 +132,7 @@ def test_scrape_all_pages_happy_path():
     with (
         patch("src.scraper._check_robots", return_value=True),
         patch("src.scraper._make_session") as mock_make_session,
+        patch("src.scraper.parse_page", return_value=[MagicMock()]) as mock_parse_page,
         patch("src.scraper.time.sleep"),
     ):
         # Page 1 → HTML, Page 2 → 404
@@ -143,7 +144,11 @@ def test_scrape_all_pages_happy_path():
 
         books = scrape_all_pages()
 
-    assert len(books) == 1  # one article in _MINIMAL_PAGE
+    assert len(books) == 1  # parse_page returned one book
+    mock_parse_page.assert_called_once_with(
+        _MINIMAL_PAGE,
+        "https://books.toscrape.com/catalogue/page-1.html",
+    )
 
 
 def test_scrape_all_pages_robots_forbidden():

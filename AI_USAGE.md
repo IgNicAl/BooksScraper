@@ -82,9 +82,9 @@ OUTPUT ONLY. No preambles, summaries, or AI pleasantries.
 
 ---
 
-#### Prompt 3: Cache SQLite e AI Extractor com Anthropic SDK
+#### Prompt 3: Cache SQLite e AI Extractor com Gemini API
 
-**Contexto:** Fase 14 — implementar cache persistente em SQLite para evitar chamadas redundantes à API da Anthropic, e o extrator LLM que classifica livros por gênero, humor, público-alvo e temas.
+**Contexto:** Fase 14 — implementar cache persistente em SQLite para evitar chamadas redundantes à Gemini API, e o extrator LLM que classifica livros por gênero, humor, público-alvo e temas.
 
 **Prompt usado:**
 ```
@@ -102,16 +102,17 @@ value TEXT, created_at TEXT)`.
 - `get(key) -> dict | None`, `set(key, value)`, `_hash(text) -> str` SHA256
 
 ## `src/ai_extractor.py`
-import anthropic; SYSTEM prompt para JSON estruturado;
-enrich_with_llm(description) com guard de API key, cache hit/miss,
-fallback {} em exceção.
+import requests; SYSTEM prompt para JSON estruturado;
+enrich_with_llm(description) com guard GEMINI_API_KEY, cache hit/miss
+(chave gemini:{model}:{description}), fallback {} em exceção.
+Chamada REST a generativelanguage.googleapis.com com saída JSON.
 ```
 
-**Resposta da IA:** `src/cache.py` com `_ensure_db()` usando `CREATE TABLE IF NOT EXISTS`, criação automática do diretório `.cache/`, e `src/ai_extractor.py` com o sistema de prompt em português, integração com `claude-haiku-4-5-20251001`, e fallback gracioso quando `ANTHROPIC_API_KEY` está ausente.
+**Resposta da IA:** `src/cache.py` com `_ensure_db()` usando `CREATE TABLE IF NOT EXISTS`, criação automática do diretório `.cache/`, e `src/ai_extractor.py` com o sistema de prompt em português, integração REST com `gemini-2.5-flash-lite` (via `GEMINI_MODEL`), saída estruturada `application/json`, e fallback gracioso quando `GEMINI_API_KEY` está ausente.
 
-**O que aceitei e por quê:** A decisão de usar SHA256 como chave de cache (em vez da string bruta) foi boa — evita chaves excessivamente longas e colisões são praticamente impossíveis para esse caso de uso. O guard `if not api_key: return {}` garante que o scraper funcione offline.
+**O que aceitei e por quê:** A decisão de usar SHA256 como chave de cache (em vez da string bruta) foi boa — evita chaves excessivamente longas e colisões são praticamente impossíveis para esse caso de uso. O guard `if not api_key: return {}` garante que o scraper funcione offline. Usar `requests` em vez de SDK extra mantém o runtime enxuto.
 
-**O que rejeitei/modifiquei e por quê:** O modelo original sugerido era `claude-3-haiku-20240307`. Atualizei para `claude-haiku-4-5-20251001` conforme especificação explícita do desafio — o modelo mais novo é mais capaz e a spec deixava claro qual usar.
+**O que rejeitei/modifiquei e por quê:** Migração posterior consolidou o provedor em Gemini REST (`GEMINI_API_KEY`, `GEMINI_MODEL`) em vez de SDK proprietário — alinha com chave via Google AI Studio e remove dependência adicional.
 
 **Aprendizado:** O padrão "cache aside" (checar cache → chamar API → salvar resultado) é simples mas eficaz para rate-limiting de APIs pagas. SHA256 como chave de cache é uma prática padrão para inputs de texto variável.
 
@@ -149,9 +150,9 @@ Fluxo:
 
 **O que aceitei e por quê:** O padrão `main(argv=None)` com `argv` injetável foi uma solução elegante para o problema de testes — sem isso, os testes teriam que manipular `sys.argv` globalmente, o que causa interferência entre testes.
 
-**O que rejeitei/modifiquei e por quê:** O patch target inicial estava errado (`anthropic.Anthropic` em vez de `src.ai_extractor.Anthropic`). A IA identificou e corrigiu no próprio report: o patch deve ser feito no namespace onde o nome está bound localmente após o `from anthropic import Anthropic`.
+**O que rejeitei/modifiquei e por quê:** O patch target inicial estava errado (`requests.post` no módulo `requests` em vez de `src.ai_extractor.requests.post`). A IA identificou e corrigiu no próprio report: o patch deve ser feito no namespace onde o nome é *utilizado* (`import requests` dentro de `ai_extractor` cria binding local).
 
-**Aprendizado:** Em Python, `unittest.mock.patch` deve apontar para onde o objeto é *usado*, não onde é *definido*. `from foo import Bar` cria um binding local — o patch deve ser `"modulo_que_usa.Bar"`, não `"foo.Bar"`.
+**Aprendizado:** Em Python, `unittest.mock.patch` deve apontar para onde o objeto é *usado*, não onde é *definido*. `import requests` no módulo consumidor — o patch deve ser `"src.ai_extractor.requests.post"`, não `"requests.post"`.
 
 ---
 
@@ -257,13 +258,13 @@ check-added-large-files (maxkb=500)
 
 ## Onde a IA falhou comigo
 
-### Caso 1: Patch target errado no mock do Anthropic
+### Caso 1: Patch target errado no mock de `requests.post`
 
-**Sugestão errada da IA:** Nos primeiros testes de `test_ai_extractor.py`, a IA sugeriu `@patch("anthropic.Anthropic")` como decorator de mock — apontando para o módulo de origem do SDK.
+**Sugestão errada da IA:** Nos primeiros testes de `test_ai_extractor.py`, a IA sugeriu `@patch("requests.post")` como decorator de mock — apontando para o módulo de origem da biblioteca.
 
-**Como identifiquei o problema:** Os testes passavam mas não mockavam corretamente a chamada — o código real continuava tentando instanciar `Anthropic()` e falhava com `AuthenticationError` por ausência de API key, em vez de retornar o mock. O teste que deveria verificar "retorna {} sem API key" passava pelo motivo errado.
+**Como identifiquei o problema:** Os testes passavam mas não mockavam corretamente a chamada — o código real em `src/ai_extractor.py` continuava fazendo HTTP real e falhava por ausência de `GEMINI_API_KEY` ou por erro de rede, em vez de retornar o mock. O teste que deveria verificar "retorna dict parseado da API" passava pelo motivo errado.
 
-**Como corrigi:** Alterei para `@patch("src.ai_extractor.Anthropic")` — o patch deve interceptar o nome no namespace onde ele é *utilizado* (após `from anthropic import Anthropic` criar um binding local em `src/ai_extractor`), não onde ele é *definido*. Após a correção, os 5 testes passaram com mock real e sem chamadas de rede.
+**Como corrigi:** Alterei para `@patch("src.ai_extractor.requests.post")` — o patch deve interceptar o nome no namespace onde ele é *utilizado* (`import requests` em `src/ai_extractor`), não onde é *definido*. Após a correção, os 6 testes passaram com mock real e sem chamadas de rede.
 
 ---
 

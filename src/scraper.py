@@ -86,18 +86,18 @@ def scrape_all_pages() -> list[Book]:
     n = 1
 
     while True:
-        url = CATALOGUE_URL.format(n=n)
+        page_url = CATALOGUE_URL.format(n=n)
         try:
-            html = fetch_page(url, session)
+            html = fetch_page(page_url, session)
         except requests.RequestException as exc:
-            logger.error("Failed to fetch page %d (%s): %s", n, url, exc)
+            logger.error("Failed to fetch page %d (%s): %s", n, page_url, exc)
             break
 
         if html is None:
             logger.info("Page %d returned 404 — end of catalogue", n)
             break
 
-        books = parse_page(html, BASE_URL)
+        books = parse_page(html, page_url)
         all_books.extend(books)
         logger.info("Page %d scraped — %d books accumulated", n, len(all_books))
 

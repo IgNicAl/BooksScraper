@@ -9,7 +9,7 @@
 
 ## Visão Geral
 
-**Books Scraper** é um pipeline de extração, enriquecimento e exportação de dados para o catálogo público [books.toscrape.com](https://books.toscrape.com). O sistema percorre todas as 50 páginas de listagem, acessa cada página de detalhe para coletar UPC, impostos, número de avaliações e categoria, depois enriquece a descrição de cada livro com análise literária gerada por um LLM (Claude Haiku), exportando o resultado final em JSON e CSV prontos para consumo.
+**Books Scraper** é um pipeline de extração, enriquecimento e exportação de dados para o catálogo público [books.toscrape.com](https://books.toscrape.com). O sistema percorre todas as 50 páginas de listagem, acessa cada página de detalhe para coletar UPC, impostos, número de avaliações e categoria, depois enriquece a descrição de cada livro com análise literária gerada por um LLM (Gemini), exportando o resultado final em JSON e CSV prontos para consumo.
 
 O projeto existe para demonstrar boas práticas de coleta responsável de dados — respeito ao `robots.txt`, `User-Agent` identificável, delay entre requisições, retry exponencial com `tenacity` — combinadas com enriquecimento de dados via IA generativa e cache persistente que evita cobranças duplicadas. Todo o ciclo é testado automaticamente (>80 % de cobertura) e containerizado para entrega reproduzível.
 
@@ -21,7 +21,8 @@ O projeto existe para demonstrar boas práticas de coleta responsável de dados 
 - **requests 2.32** — HTTP com sessão reutilizável
 - **BeautifulSoup4 + lxml** — parsing HTML
 - **tenacity 9.0** — retry exponencial com backoff
-- **anthropic 0.39** — SDK Claude (enriquecimento via Haiku)
+- **python-dotenv 1.0** — carrega credenciais de `.env` no startup
+- **Gemini API** — enriquecimento via REST usando `requests`
 - **SQLite (stdlib)** — cache persistente de resultados LLM
 - **pytest + pytest-cov** — testes e cobertura
 - **ruff** — lint e formatação
@@ -48,9 +49,28 @@ flowchart LR
 1. `scraper` — crawl paginado de listings; respeita `robots.txt`; retry exponencial
 2. `parser` — transforma HTML de listing em objetos `Book`
 3. `detail_scraper` — visita cada URL de detalhe para enriquecer UPC, categoria, etc.
-4. `ai_extractor` — envia descrição ao Claude Haiku; verifica cache antes de cada chamada
+4. `ai_extractor` — envia descrição ao Gemini; verifica cache antes de cada chamada
 5. `cache` — SQLite local em `.cache/llm.db`; chave = SHA-256 da descrição
 6. `exporter` — serializa lista de `Book` em `output/books.json` e `output/books.csv`
+
+---
+
+## Configuração (`.env`)
+
+Credenciais e opções de runtime ficam em um arquivo `.env` na raiz do projeto. O template versionado é [`.env.example`](.env.example) — copie-o, preencha os valores e **nunca** commite o `.env` (já está no `.gitignore`).
+
+```bash
+cp .env.example .env
+```
+
+| Arquivo | Versionado? | Uso |
+|---|---|---|
+| `.env.example` | Sim | Template com nomes das variáveis e defaults seguros |
+| `.env` | Não | Suas chaves e overrides locais |
+
+Ao rodar `python -m src`, o entrypoint chama `load_dotenv()` ([`src/__main__.py`](src/__main__.py)): variáveis do `.env` entram em `os.environ` sem sobrescrever valores já exportados no shell (útil em CI e testes).
+
+Com **Docker Compose**, o serviço `scraper` usa `env_file: .env` além da interpolação `${VAR:-}` no `docker-compose.yml`.
 
 ---
 
@@ -68,10 +88,11 @@ source .venv/bin/activate          # Windows: .venv\Scripts\activate
 # 3. Instale dependências de produção
 pip install -r requirements.txt
 
-# 4. (Opcional) Configure a chave da API para enriquecimento AI
-export ANTHROPIC_API_KEY="sk-ant-..."
+# 4. (Opcional) Configure credenciais — ver seção "Configuração (.env)"
+cp .env.example .env
+# Edite .env: GEMINI_API_KEY=sua-chave-gemini
 
-# 5. Execute o scraper
+# 5. Execute o scraper (lê .env automaticamente)
 python -m src
 
 # Para pular AI e detalhes (mais rápido, sem custo):
@@ -93,14 +114,25 @@ ls output/
 # Build da imagem
 docker build -t books-scraper:latest .
 
-# Execução com bind-mount para persistir saída
+# Credenciais (recomendado): use o mesmo .env do desenvolvimento local
+cp .env.example .env
+# Edite .env com GEMINI_API_KEY=...
+
 mkdir -p output
+
+# Com AI — injeta variáveis do .env no container
 docker run --rm \
+  --env-file .env \
   -v "$(pwd)/output:/app/output" \
-  -e ANTHROPIC_API_KEY="sk-ant-..." \
   books-scraper:latest
 
-# Sem AI (não precisa da chave):
+# Alternativa: passar só a chave via -e
+docker run --rm \
+  -v "$(pwd)/output:/app/output" \
+  -e GEMINI_API_KEY="sua-chave-gemini" \
+  books-scraper:latest
+
+# Sem AI (não precisa de .env nem chave):
 docker run --rm \
   -v "$(pwd)/output:/app/output" \
   books-scraper:latest \
@@ -117,7 +149,11 @@ docker run --rm \
 ## Quickstart — Rodando com docker-compose
 
 ```bash
-# Sobe scraper (+ postgres declarado para evolução futura)
+# 1. Configure credenciais (obrigatório só se for usar AI)
+cp .env.example .env
+# Edite .env: GEMINI_API_KEY=sua-chave-gemini
+
+# 2. Sobe scraper (+ postgres declarado para evolução futura)
 docker compose up
 
 # Apenas o scraper, sem postgres
@@ -130,23 +166,44 @@ docker compose up -d scraper
 docker compose down -v
 ```
 
-A variável `ANTHROPIC_API_KEY` pode ser passada via `.env` na raiz do projeto:
-
-```bash
-echo "ANTHROPIC_API_KEY=sk-ant-..." > .env
-docker compose up
-```
+O serviço `scraper` declara `env_file: .env` e repassa `GEMINI_API_KEY`, `GEMINI_MODEL` e `LOG_LEVEL` ao container. Se `.env` não existir, crie a partir de [`.env.example`](.env.example) ou rode com `--no-ai` (a etapa AI é ignorada sem chave).
 
 ---
 
 ## Variáveis de Ambiente
 
+Defina no `.env`, no shell (`export VAR=...`) ou no `docker run -e` / Compose. Prioridade prática: **shell > `.env`** (o `load_dotenv()` não sobrescreve variáveis já definidas).
+
 | Variável | Obrigatória | Default | Descrição |
 |---|---|---|---|
-| `ANTHROPIC_API_KEY` | Não* | — | Chave da API Anthropic para enriquecimento AI. Se ausente, a etapa AI é pulada silenciosamente. |
-| `LOG_LEVEL` | Não | `INFO` | Nível de log do Python (`DEBUG`, `INFO`, `WARNING`, `ERROR`). |
+| `GEMINI_API_KEY` | Não* | — | Chave da Gemini API para enriquecimento AI. Se ausente, a etapa AI é pulada. |
+| `GEMINI_MODEL` | Não | `gemini-2.5-flash-lite` | Modelo Gemini usado no enriquecimento. |
+| `GEMINI_REQUEST_DELAY_SECONDS` | Não | `0` (local) / `6` (Compose) | Intervalo mínimo entre chamadas Gemini; reduz 429 no free tier. |
+| `LOG_LEVEL` | Não | `INFO` | Nível de log no container Compose (`DEBUG`, `INFO`, `WARNING`, `ERROR`). |
 
 > *Obrigatória somente se `--no-ai` **não** for passado e enriquecimento for desejado.
+
+Exemplo mínimo de `.env` (copie de `.env.example`):
+
+```env
+GEMINI_API_KEY=sua-chave-gemini
+GEMINI_MODEL=gemini-2.5-flash-lite
+GEMINI_REQUEST_DELAY_SECONDS=6
+LOG_LEVEL=INFO
+```
+
+### Troubleshooting (Gemini / AI)
+
+Com IA ativa (sem `--no-ai`) e `GEMINI_API_KEY` definida no ambiente, o pipeline valida a chave **antes** do scraping (`GET` no modelo configurado). Sucesso: log `GEMINI_API_KEY validada com sucesso`. Chave inválida: o processo encerra com código 1 e não inicia o scraping. Se a variável estiver ausente, a etapa AI é ignorada (comportamento anterior).
+
+Se o scraping e o detail scraping concluem, mas os campos `ai_*` ficam vazios e o log mostra `Falha no enriquecimento AI via Gemini`:
+
+1. Confirme uma chave válida em [Google AI Studio](https://aistudio.google.com/apikey) (`GEMINI_API_KEY` no `.env` ou `--env-file .env` no Docker).
+2. Teste com poucos livros antes do catálogo completo: `python -m src --limit 3`.
+3. Leia o corpo do erro no log (até 500 caracteres após o `—`); mensagens comuns: `API key not valid`, `INVALID_ARGUMENT`.
+4. Se persistir com `gemini-2.5-flash-lite`, tente `GEMINI_MODEL=gemini-2.5-flash` no `.env`.
+5. O extrator tenta primeiro saída estruturada (`responseMimeType` + `responseSchema`); em HTTP 400, repete só com o prompt JSON (sem schema). Em HTTP 429, aguarda e reintenta (não faz fallback duplo).
+6. Free tier da Gemini tem cota baixa (~10–20 req/min para `flash-lite`). Use `GEMINI_REQUEST_DELAY_SECONDS=6` no `.env` e espere ~100 min para 1000 livros, ou rode com `--limit` / `--no-ai`.
 
 ---
 
@@ -154,7 +211,7 @@ docker compose up
 
 | Flag | Tipo | Default | Descrição |
 |---|---|---|---|
-| `--no-ai` | bool (flag) | `False` | Pula todas as chamadas ao LLM. Campos `ai_*` ficam vazios. Útil para testes ou quando `ANTHROPIC_API_KEY` não está disponível. |
+| `--no-ai` | bool (flag) | `False` | Pula todas as chamadas ao LLM. Campos `ai_*` ficam vazios. Útil para testes ou quando `GEMINI_API_KEY` não está disponível. |
 | `--no-details` | bool (flag) | `False` | Pula o scraping de páginas de detalhe. Campos `description`, `upc`, `tax_gbp`, `num_reviews` e `category` ficam em branco/zero. |
 | `--limit N` | int | `None` (sem limite) | Processa apenas os primeiros `N` livros após o scraping de listings. Ideal para depuração rápida. |
 
@@ -236,8 +293,10 @@ title,price_gbp,rating,availability,thumbnail_url,detail_url,scraped_at,descript
 
 ```
 books-scraper/
+├── .env.example                # Template de variáveis (versionado)
+├── .env                        # Credenciais locais (gitignored — não commitar)
 ├── .gitlab-ci.yml              # Pipeline: lint → test → build → deploy
-├── .dockerignore               # Exclui .venv, output, __pycache__ da imagem
+├── .dockerignore               # Exclui .venv, .env, output, __pycache__ da imagem
 ├── .gitignore
 ├── .pre-commit-config.yaml     # Hooks ruff para commits locais
 ├── Dockerfile                  # Build multi-stage (builder + runtime)
@@ -256,14 +315,14 @@ books-scraper/
 │   └── llm.db                  # Cache SQLite de resultados LLM
 └── src/
     ├── __init__.py
-    ├── __main__.py             # Entrypoint CLI + orquestração do pipeline
+    ├── __main__.py             # Entrypoint CLI, load_dotenv(), orquestração
     ├── config.py               # Constantes (URLs, delays, timeouts)
     ├── models.py               # Dataclass Book (16 campos)
     ├── scraper.py              # Crawl paginado + robots.txt + retry
     ├── parser.py               # Parse HTML listing → Book
     ├── detail_scraper.py       # Parse página de detalhe → enriquecimento
     ├── cache.py                # Cache SQLite para resultados LLM
-    ├── ai_extractor.py         # Enriquecimento via Claude Haiku
+    ├── ai_extractor.py         # Enriquecimento via Gemini API
     └── exporter.py             # Serialização JSON + CSV
 tests/
     ├── __init__.py
@@ -312,30 +371,30 @@ O arquivo `.gitlab-ci.yml` define quatro estágios executados em sequência a ca
 
 - **Ausência de `EXPOSE`:** O scraper é um processo batch que não escuta em nenhuma porta. Declarar `EXPOSE` seria enganoso e poderia sugerir incorretamente que há um serviço HTTP exposto.
 
-- **Cache SQLite para LLM:** Chamadas ao Claude são idempotentes para a mesma descrição. O cache SHA-256 → JSON evita cobranças duplicadas em re-runs e acelera reprocessamentos. SQLite é zero-infra e suficiente para o volume de dados (≤1000 entradas únicas por catálogo).
+- **Cache SQLite para LLM:** Chamadas ao Gemini são idempotentes para a mesma descrição. O cache SHA-256 → JSON evita cobranças duplicadas em re-runs e acelera reprocessamentos. SQLite é zero-infra e suficiente para o volume de dados (≤1000 entradas únicas por catálogo).
 
-- **Escolha de Haiku:** Claude Haiku é o modelo com melhor custo-benefício para tarefas de classificação estruturada (JSON fixo). A saída esperada (`genre`, `mood`, `target_audience`, `themes`) cabe em ~80 tokens — Opus ou Sonnet adicionariam custo sem ganho qualitativo para esse caso de uso.
+- **Escolha de Gemini Flash-Lite:** `gemini-2.5-flash-lite` é o default por ser suficiente para classificação estruturada curta e ter acesso simples via Google AI Studio. O modelo pode ser trocado por `GEMINI_MODEL` sem mudar código.
+
+- **`.env` + python-dotenv:** Credenciais ficam fora do código e do Git. O carregamento ocorre só no entrypoint (`__main__.py`), evitando efeitos colaterais em testes que importam `ai_extractor` diretamente. `load_dotenv()` sem `override` preserva variáveis do shell/CI sobre o arquivo local.
 
 ---
 
 ## Custos Estimados (AI)
 
-Baseado no modelo `claude-haiku-4-5-20251001` e no catálogo completo de 1000 livros.
+Baseado no uso da Gemini API pelo Google AI Studio e no catálogo completo de 1000 livros.
 
 | Métrica | Valor |
 |---|---|
 | Livros processados | 1.000 |
 | Tokens de entrada / livro (sistema + descrição) | ~230 |
 | Tokens de saída / livro (JSON) | ~80 |
-| Total tokens de entrada | 230.000 (~0,23 MTok) |
-| Total tokens de saída | 80.000 (~0,08 MTok) |
-| Custo input (≈ $0,80/MTok) | ~$0,18 |
-| Custo output (≈ $4,00/MTok) | ~$0,32 |
-| **Custo total estimado (1ª execução)** | **~$0,50** |
-| **Custo total (re-runs — 100% cache hit)** | **$0,00** |
+| Total tokens de entrada | ~230.000 |
+| Total tokens de saída | ~80.000 |
+| Modelo default | `gemini-2.5-flash-lite` |
+| Re-runs com cache hit | sem nova chamada à API |
 
-> Preços indicativos para Claude Haiku 4.5. Consulte [anthropic.com/pricing](https://www.anthropic.com/pricing) para valores atualizados.  
-> O cache SQLite garante que descrições já processadas não geram nova chamada à API, tornando re-runs essencialmente gratuitos.
+> A Gemini API possui free tier sujeito a cotas da conta/projeto. Consulte a página de preços e limites do Google AI Studio para valores atuais.  
+> O cache SQLite garante que descrições já processadas não geram nova chamada à API, tornando re-runs essencialmente gratuitos dentro do mesmo modelo.
 
 ---
 
@@ -349,11 +408,11 @@ Baseado no modelo `claude-haiku-4-5-20251001` e no catálogo completo de 1000 li
 
 - **Deduplicação por hash de conteúdo:** Calcular `SHA-256(title + upc)` para detectar livros duplicados entre runs, evitando re-enriquecimento desnecessário mesmo sem cache LLM.
 
-- **Circuit breaker:** Se a API Anthropic retornar erros consecutivos (5xx), parar de tentar para o run atual em vez de falhar cada livro individualmente com logging.
+- **Circuit breaker:** Se a Gemini API retornar erros consecutivos (5xx/429), parar de tentar para o run atual em vez de falhar cada livro individualmente com logging.
 
 - **Métricas Prometheus:** Contador de páginas scraped, histograma de latência por request, gauge de cache hit rate — exportados via endpoint `/metrics` ou arquivo de texto para o Prometheus local no compose.
 
-- **Deploy ECS Fargate real:** O estágio `deploy` do CI hoje é simulado com `echo`. Completaria com `aws ecs update-service` real, task definition com `secrets manager` para `ANTHROPIC_API_KEY` e alarme CloudWatch para falhas de task.
+- **Deploy ECS Fargate real:** O estágio `deploy` do CI hoje é simulado com `echo`. Completaria com `aws ecs update-service` real, task definition com `secrets manager` para `GEMINI_API_KEY` e alarme CloudWatch para falhas de task.
 
 ---
 

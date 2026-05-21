@@ -23,12 +23,13 @@ Fluxo:
 Log INFO a cada N=50 livros enriquecidos.
 
 ## `tests/test_ai_extractor.py`
-Mockar `anthropic.Anthropic` com `unittest.mock.patch`:
-1. `test_enrich_returns_empty_when_no_api_key` (use `monkeypatch.delenv`)
+Mockar `src.ai_extractor.requests.post` com `unittest.mock.patch`:
+1. `test_enrich_returns_empty_when_no_api_key` (use `monkeypatch.delenv("GEMINI_API_KEY")`)
 2. `test_enrich_returns_empty_when_description_empty`
-3. `test_enrich_calls_api_and_returns_parsed_dict` (mock response com JSON válido)
+3. `test_enrich_calls_api_and_returns_parsed_dict` (mock response Gemini com JSON válido em candidates[0].content.parts[0].text)
 4. `test_enrich_uses_cache_on_second_call`
 5. `test_enrich_returns_empty_on_invalid_json` (mock retorna texto não-JSON)
+6. `test_enrich_returns_empty_on_http_error` (mock raise_for_status → HTTPError)
 
 # ACEITE
 ```bash
@@ -37,7 +38,7 @@ pytest tests/test_ai_extractor.py -v
 python -m src --no-ai --no-details --limit 5    # roda rápido, gera 5 livros básicos
 python -m src --no-ai --limit 3                  # 3 livros com detalhes mas sem AI
 # Se tiver chave:
-# ANTHROPIC_API_KEY=sk-... python -m src --limit 3
+# GEMINI_API_KEY=... python -m src --limit 3
 ```
 
 # REPORT BACK
@@ -52,22 +53,24 @@ Saída do pytest + `cat output/books.json | python -m json.tool | head -50`.
   - _LOG_EVERY = 50 progress log for both detail and AI loops
   - argv param lets tests inject args directly, avoiding sys.argv bleed from pytest
 
-  tests/test_ai_extractor.py — 5 tests, all green:
+  tests/test_ai_extractor.py — 6 tests, all green:
 
   ┌──────────────────────────────────────────────────┬─────────────────────────────────────────────────────────────────────────────┐
   │                       Test                       │                                  Mechanism                                  │
   ├──────────────────────────────────────────────────┼─────────────────────────────────────────────────────────────────────────────┤
-  │ test_enrich_returns_empty_when_no_api_key        │ monkeypatch.delenv                                                          │
+  │ test_enrich_returns_empty_when_no_api_key        │ monkeypatch.delenv("GEMINI_API_KEY")                                        │
   ├──────────────────────────────────────────────────┼─────────────────────────────────────────────────────────────────────────────┤
   │ test_enrich_returns_empty_when_description_empty │ "" and "   "                                                                │
   ├──────────────────────────────────────────────────┼─────────────────────────────────────────────────────────────────────────────┤
-  │ test_enrich_calls_api_and_returns_parsed_dict    │ patches src.ai_extractor.Anthropic + cache_get/cache_set                    │
+  │ test_enrich_calls_api_and_returns_parsed_dict    │ patches src.ai_extractor.requests.post + cache_get/cache_set                │
   ├──────────────────────────────────────────────────┼─────────────────────────────────────────────────────────────────────────────┤
-  │ test_enrich_uses_cache_on_second_call            │ cache_get returns None then result; asserts messages.create.call_count == 1 │
+  │ test_enrich_uses_cache_on_second_call            │ cache_get returns None then result; asserts post.call_count == 1             │
   ├──────────────────────────────────────────────────┼─────────────────────────────────────────────────────────────────────────────┤
   │ test_enrich_returns_empty_on_invalid_json        │ mock returns non-JSON text → {}                                             │
+  ├──────────────────────────────────────────────────┼─────────────────────────────────────────────────────────────────────────────┤
+  │ test_enrich_returns_empty_on_http_error          │ mock HTTPError → {}                                                         │
   └──────────────────────────────────────────────────┴─────────────────────────────────────────────────────────────────────────────┘
 
-  Key fix: patch target is src.ai_extractor.Anthropic (the locally-bound name from from anthropic import Anthropic), not anthropic.Anthropic.
+  Key fix: patch target is src.ai_extractor.requests.post (where requests is used), not requests.post globally.
 
   tests/test_main.py — updated both existing tests to main(argv=[]) and added fetch_and_parse_detail mock to test_main_success.

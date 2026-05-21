@@ -4,7 +4,15 @@ import sys
 import time
 from pathlib import Path
 
-from src.ai_extractor import enrich_with_llm
+from dotenv import load_dotenv
+
+from src.ai_extractor import (
+    GeminiApiKeyError,
+    enrich_with_llm,
+    validate_gemini_api_key,
+)
+
+load_dotenv()
 from src.config import OUTPUT_DIR
 from src.detail_scraper import fetch_and_parse_detail
 from src.exporter import export_csv, export_json
@@ -55,6 +63,10 @@ def main(argv=None) -> None:
 
     start = time.perf_counter()
     try:
+        if not args.no_ai:
+            if not validate_gemini_api_key():
+                logger.warning("GEMINI_API_KEY ausente — etapa AI será ignorada")
+
         # 1. Scrape listing
         books = scrape_all_pages()
 
@@ -83,19 +95,23 @@ def main(argv=None) -> None:
             for book in books:
                 if book.description:
                     result = enrich_with_llm(book.description)
-                    book.ai_genre = result.get("genre", "")
-                    book.ai_mood = result.get("mood", "")
-                    book.ai_audience = result.get("target_audience", "")
-                    book.ai_themes = result.get("themes", [])
-                    enriched += 1
-                    if enriched % _LOG_EVERY == 0:
-                        logger.info("AI-enriched %d books so far", enriched)
+                    if result:
+                        book.ai_genre = result.get("genre", "")
+                        book.ai_mood = result.get("mood", "")
+                        book.ai_audience = result.get("target_audience", "")
+                        book.ai_themes = result.get("themes", [])
+                        enriched += 1
+                        if enriched % _LOG_EVERY == 0:
+                            logger.info("AI-enriched %d books so far", enriched)
             logger.info("AI enrichment complete: %d books enriched", enriched)
 
         # 5. Export
         export_json(books, str(output_dir / "books.json"))
         export_csv(books, str(output_dir / "books.csv"))
 
+    except GeminiApiKeyError as exc:
+        logger.error("%s", exc)
+        sys.exit(1)
     except Exception:
         logger.exception("Scraper failed")
         sys.exit(1)

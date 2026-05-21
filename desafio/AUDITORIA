@@ -216,7 +216,7 @@ Reporte. Indica nível de transparência operacional.
 ```bash
 test -f src/ai_extractor.py && python -c "
 import os
-os.environ.pop('ANTHROPIC_API_KEY', None)
+os.environ.pop('GEMINI_API_KEY', None)
 from src.ai_extractor import enrich_with_llm
 result = enrich_with_llm('')
 assert result == {}, f'Expected empty dict, got {result}'
@@ -229,7 +229,10 @@ test -f .cache/llm.db && echo "Cache SQLite: PRESENTE" || echo "Cache SQLite: AU
 ```
 
 ```bash
-grep -q "anthropic" requirements.txt && echo "Dep anthropic: DECLARADA" || echo "AUSENTE"
+grep -q "GEMINI_API_KEY" .env.example && echo "Env GEMINI_API_KEY: DOCUMENTADA" || echo "Env GEMINI_API_KEY: AUSENTE em .env.example"
+```
+```bash
+grep -q "requests" requirements.txt && echo "Dep requests (Gemini REST): OK" || echo "Dep requests: AUSENTE"
 ```
 
 ---

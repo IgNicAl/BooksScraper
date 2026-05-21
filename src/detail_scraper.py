@@ -48,7 +48,7 @@ def parse_detail(html: str) -> dict:
         if key == "UPC":
             result["upc"] = raw
         elif key == "Tax":
-            cleaned = raw.replace("£", "").replace("Â£", "").strip()
+            cleaned = raw.replace("Â£", "").replace("£", "").strip()
             try:
                 result["tax_gbp"] = float(cleaned)
             except ValueError:

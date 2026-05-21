@@ -81,7 +81,7 @@ A única linha não coberta é src/__main__.py:45 — o if __name__ == "__main__
 O bind-mount requer :Z para re-rotular o diretório com o contexto SELinux correto (svirt_sandbox_file_t). Sem isso, o kernel bloqueia a escrita mesmo com chmod 777. O comando canônico neste host é:
   docker run --rm -v $(pwd)/output_docker:/app/output:Z books-scraper:test
   O Dockerfile e .dockerignore estão conformes à spec; a restrição é do ambiente host, não da imagem.
-anthropic está instalado no virtualenv do projeto (.venv/), não no Python do sistema.
+As dependências do projeto (requests, beautifulsoup4, etc.) estão no virtualenv (.venv/), não no Python do sistema.
 
 === PRÓXIMA TAREFA ===
 # PRECONDIÇÕES

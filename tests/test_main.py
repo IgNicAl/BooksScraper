@@ -4,6 +4,7 @@ from unittest.mock import patch
 
 import pytest
 
+from src.ai_extractor import GeminiApiKeyError
 from src.__main__ import _setup_logging, main
 from src.models import Book
 
@@ -40,6 +41,7 @@ def test_main_success(tmp_path):
     books = [_make_book()]
 
     with (
+        patch("src.__main__.validate_gemini_api_key", return_value=False),
         patch("src.__main__.scrape_all_pages", return_value=books),
         patch("src.__main__.fetch_and_parse_detail", return_value={
             "description": "", "upc": "", "tax_gbp": 0.0,
@@ -64,10 +66,74 @@ def test_main_success(tmp_path):
 def test_main_scraper_failure_calls_sys_exit(tmp_path):
     """When scrape_all_pages raises, main must call sys.exit(1)."""
     with (
+        patch("src.__main__.validate_gemini_api_key", return_value=False),
         patch("src.__main__.scrape_all_pages", side_effect=RuntimeError("boom")),
         patch("src.__main__.OUTPUT_DIR", str(tmp_path)),
         pytest.raises(SystemExit) as exc_info,
     ):
         main(argv=[])  # argv=[] avoids pytest args bleeding into argparse
 
+    assert exc_info.value.code == 1
+
+
+def test_main_validates_before_scrape_when_ai_and_key_set(tmp_path, monkeypatch):
+    """With AI enabled, validate runs before scrape_all_pages."""
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+    books = [_make_book()]
+    call_order = []
+
+    def _validate():
+        call_order.append("validate")
+        return True
+
+    def _scrape():
+        call_order.append("scrape")
+        return books
+
+    with (
+        patch("src.__main__.validate_gemini_api_key", side_effect=_validate),
+        patch("src.__main__.scrape_all_pages", side_effect=_scrape),
+        patch("src.__main__.fetch_and_parse_detail", return_value={
+            "description": "", "upc": "", "tax_gbp": 0.0,
+            "num_reviews": 0, "category": "",
+        }),
+        patch("src.__main__.export_json"),
+        patch("src.__main__.export_csv"),
+        patch("src.__main__.OUTPUT_DIR", str(tmp_path)),
+    ):
+        main(argv=[])
+
+    assert call_order == ["validate", "scrape"]
+
+
+def test_main_skips_validation_with_no_ai(tmp_path):
+    """--no-ai must not call validate_gemini_api_key."""
+    books = [_make_book()]
+
+    with (
+        patch("src.__main__.validate_gemini_api_key") as mock_validate,
+        patch("src.__main__.scrape_all_pages", return_value=books),
+        patch("src.__main__.export_json"),
+        patch("src.__main__.export_csv"),
+        patch("src.__main__.OUTPUT_DIR", str(tmp_path)),
+    ):
+        main(argv=["--no-ai"])
+
+    mock_validate.assert_not_called()
+
+
+def test_main_exits_on_invalid_key(tmp_path):
+    """Invalid API key stops the pipeline before scraping."""
+    with (
+        patch(
+            "src.__main__.validate_gemini_api_key",
+            side_effect=GeminiApiKeyError("GEMINI_API_KEY inválida"),
+        ),
+        patch("src.__main__.scrape_all_pages") as mock_scrape,
+        patch("src.__main__.OUTPUT_DIR", str(tmp_path)),
+        pytest.raises(SystemExit) as exc_info,
+    ):
+        main(argv=[])
+
+    mock_scrape.assert_not_called()
     assert exc_info.value.code == 1
