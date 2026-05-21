@@ -137,3 +137,61 @@ def test_main_exits_on_invalid_key(tmp_path):
 
     mock_scrape.assert_not_called()
     assert exc_info.value.code == 1
+
+
+def test_main_category_filtering(tmp_path):
+    """Verify that books are filtered when --category is passed."""
+    book1 = _make_book()
+    book1.title = "Poetry Book"
+
+    book2 = _make_book()
+    book2.title = "Fiction Book"
+    book2.detail_url = "https://example.com/fiction"
+
+    books = [book1, book2]
+
+    # Side effect for fetch_and_parse_detail to assign different categories
+    def _fetch_detail(url, session):
+        if "fiction" in url:
+            return {"description": "desc", "upc": "1", "tax_gbp": 0.0, "num_reviews": 0, "category": "Fiction"}
+        return {"description": "desc", "upc": "2", "tax_gbp": 0.0, "num_reviews": 0, "category": "Poetry"}
+
+    with (
+        patch("src.__main__.validate_gemini_api_key", return_value=False),
+        patch("src.__main__.scrape_all_pages", return_value=books),
+        patch("src.__main__.fetch_and_parse_detail", side_effect=_fetch_detail),
+        patch("src.__main__.export_json") as mock_json,
+        patch("src.__main__.export_csv") as mock_csv,
+        patch("src.__main__.OUTPUT_DIR", str(tmp_path)),
+    ):
+        main(argv=["--category", "poetry", "--no-ai"])
+
+    mock_json.assert_called_once()
+    mock_csv.assert_called_once()
+
+    filtered_books = mock_json.call_args[0][0]
+    assert len(filtered_books) == 1
+    assert filtered_books[0].title == "Poetry Book"
+    assert filtered_books[0].category == "Poetry"
+
+
+def test_main_category_with_no_details_warning(tmp_path):
+    """Verify category filtering warns when combined with --no-details."""
+    books = [_make_book()]
+
+    with (
+        patch("src.__main__.validate_gemini_api_key", return_value=False),
+        patch("src.__main__.scrape_all_pages", return_value=books),
+        patch("src.__main__.export_json") as mock_json,
+        patch("src.__main__.export_csv"),
+        patch("src.__main__.OUTPUT_DIR", str(tmp_path)),
+        patch("src.__main__.logger") as mock_logger,
+    ):
+        main(argv=["--category", "poetry", "--no-details", "--no-ai"])
+
+    # Verify a warning was logged
+    mock_logger.warning.assert_called()
+    # If no details scraped, book.category remains empty, so filtering empty list results in 0 books
+    filtered_books = mock_json.call_args[0][0]
+    assert len(filtered_books) == 0
+

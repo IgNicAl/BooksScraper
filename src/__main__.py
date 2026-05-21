@@ -51,6 +51,12 @@ def _parse_args(argv=None) -> argparse.Namespace:
         default=False,
         help="Skip detail-page scraping",
     )
+    parser.add_argument(
+        "--category",
+        type=str,
+        default=None,
+        help="Filter books by a specific category (case-insensitive)",
+    )
     return parser.parse_args(argv)
 
 
@@ -88,6 +94,21 @@ def main(argv=None) -> None:
                 if (i + 1) % _LOG_EVERY == 0:
                     logger.info("Detail-scraped %d / %d books", i + 1, len(books))
             logger.info("Detail scraping complete for %d books", len(books))
+
+        if args.category:
+            if args.no_details:
+                logger.warning(
+                    "A flag --category foi fornecida junto com --no-details. "
+                    "Sem raspar detalhes, a categoria não é identificada e o filtro resultará em 0 livros."
+                )
+            original_count = len(books)
+            books = [b for b in books if b.category.lower() == args.category.lower()]
+            logger.info(
+                "Filtered by category '%s': %d -> %d books remaining",
+                args.category,
+                original_count,
+                len(books),
+            )
 
         # 4. AI enrichment
         if not args.no_ai:
