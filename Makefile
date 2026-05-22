@@ -1,7 +1,10 @@
-.PHONY: help install install-dev lint format test test-cov run docker-build docker-run compose-up compose-down clean
+ARGS ?=
 
-help: ## List available targets
-	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-15s\033[0m %s\n", $$1, $$2}'
+.PHONY: help install install-dev lint format test test-cov run docker-build docker-run compose-up compose-down clean demo fast scrape scrape-ai compose
+
+help: ## Show this help (auto-generated from ## comments)
+	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | \
+		awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-15s\033[0m %s\n", $$1, $$2}'
 
 install: ## Install production dependencies
 	pip install -r requirements.txt
@@ -38,3 +41,18 @@ compose-down: ## Stop and remove Docker Compose volumes
 
 clean: ## Remove generated artifacts
 	rm -rf .venv output/* __pycache__ .pytest_cache .ruff_cache .cache htmlcov coverage.xml
+
+demo: ## Quick smoke test: 5 books, no AI, no details
+	python -m src --limit 5 --no-ai --no-details
+
+fast: ## 20 books with details, no AI
+	python -m src --limit 20 --no-ai
+
+scrape: ## Full scrape, no AI. Pass ARGS="..." for extra flags
+	python -m src --no-ai $(ARGS)
+
+scrape-ai: ## Full scrape WITH AI enrichment. Requires ANTHROPIC_API_KEY
+	python -m src $(ARGS)
+
+compose: ## Run via docker-compose
+	docker-compose up --build

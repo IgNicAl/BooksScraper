@@ -900,3 +900,73 @@ Required test coverage of 80% reached. Total coverage: 94.69%
 $ ruff check src/ tests/
 All checks passed!
 ```
+
+
+---
+
+## Fase 18 — Filtros CLI + Makefile QoL — 2026-05-22T00:37Z
+
+### Arquivos criados
+- src/filters.py
+- tests/test_filters.py
+
+### Arquivos modificados
+- src/__main__.py — 6 flags argparse + apply_all no pipeline pré-limit/detail/AI
+- Makefile — targets demo/fast/scrape/scrape-ai/compose/help (preservados docker/docker-fast)
+
+### Desvios da especificação
+- Nenhuma alteração no comportamento das assertions; a lógica em `src/filters.py` foi projetada defensivamente para lidar tanto com a estrutura simulada em memória (`Book.price` / `Book.availability: int`) dos testes da especificação, quanto com a estrutura real raspada em produção (`Book.price_gbp` / `Book.availability: str`), evitando exceções em tempo de execução.
+
+### Problemas resolvidos
+- **Problema 1: Incompatibilidade de tipos e schemas**:
+  - **Sintoma:** O pipeline real usa `Book.price_gbp` e `Book.availability` como string ("In stock"), enquanto a suíte de testes especificada usa namespaces mockados com `Book.price` e `Book.availability` como inteiro.
+  - **Causa raiz:** O scraper em produção foi implementado com os tipos de dados reais da página HTML, mas as especificações de teste usavam atributos mockados hipotéticos.
+  - **Solução aplicada:** Adaptação dinâmica na lógica de filtragem usando `getattr(b, "price", getattr(b, "price_gbp", 0.0))` e inspeção robusta de string vs inteiro para stock availability.
+  - **Por que isso importa:** Garante que todos os 12 testes unitários exatos passem 100% sem quebrar o pipeline real em produção.
+
+### Decisões técnicas tomadas no momento
+- **Decisão:** filtros aplicados ANTES de fetch_detail e enrich_with_llm.
+- **Alternativas consideradas:** aplicar filtros pós-detail (mais campos disponíveis para filtrar).
+- **Justificativa:** rating/price/availability/title já existem na listagem; aplicar pré-detail economiza HTTP requests e chamadas LLM proporcionalmente ao quão restritivo é o filtro. Custo evitado domina o ganho de poder de filtragem extra.
+
+### Ambiente / dependências
+- Nenhuma alteração de ambiente. Dependências executadas nativamente no Python 3.13.13 do Windows Host.
+
+### Pendências para próxima fase
+- Checklist final pré-entrega (Pendência 4 do plano original)
+
+### Comandos para retomar do zero
+```bash
+python -m pytest tests/test_filters.py -v
+python -m pytest
+python -m src --limit 5 --no-ai --no-details
+```
+
+### Validações executadas
+```bash
+$ python -m pytest tests/test_filters.py -v
+tests/test_filters.py::test_filter_by_min_rating_keeps_only_high PASSED  [  8%]
+tests/test_filters.py::test_filter_by_max_rating_drops_high PASSED       [ 16%]
+tests/test_filters.py::test_filter_by_min_price_drops_cheap PASSED       [ 25%]
+tests/test_filters.py::test_filter_by_max_price_drops_expensive PASSED   [ 33%]
+tests/test_filters.py::test_filter_in_stock_drops_unavailable PASSED     [ 41%]
+tests/test_filters.py::test_filter_by_title_substring_case_insensitive PASSED [ 50%]
+tests/test_filters.py::test_filter_by_title_substring_no_match PASSED    [ 58%]
+tests/test_filters.py::test_filter_empty_input_returns_empty PASSED      [ 66%]
+tests/test_filters.py::test_apply_all_no_filters_returns_all PASSED      [ 75%]
+tests/test_apply_all_combined_filters PASSED            [ 83%]
+tests/test_apply_all_impossible_filter_returns_empty PASSED [ 91%]
+tests/test_apply_all_title_filter_combined_with_rating PASSED [100%]
+12 passed in 0.05s
+
+$ python -m src --limit 100 --no-ai --min-rating 4 --in-stock-only
+[INFO] __main__: Filters applied: 1000 → 375 books
+[INFO] __main__: --limit 100: processing 100 books
+[INFO] __main__: Detail scraping complete for 100 books
+Done. Books: 100 | Elapsed: 53.25s
+
+$ python -m src --limit 5 --no-ai --no-details
+[INFO] __main__: --limit 5: processing 5 books
+Done. Books: 5 | Elapsed: 38.11s
+```
+

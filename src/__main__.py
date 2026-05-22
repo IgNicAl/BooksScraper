@@ -17,6 +17,7 @@ from src.config import OUTPUT_DIR
 from src.detail_scraper import fetch_and_parse_detail
 from src.exporter import export_csv, export_json
 from src.scraper import _make_session, scrape_all_pages
+from src.filters import apply_all
 
 logger = logging.getLogger(__name__)
 
@@ -57,6 +58,18 @@ def _parse_args(argv=None) -> argparse.Namespace:
         default=None,
         help="Filter books by a specific category (case-insensitive)",
     )
+    parser.add_argument("--min-rating", type=int, default=None, metavar="N",
+                        help="Keep only books with rating >= N (1-5)")
+    parser.add_argument("--max-rating", type=int, default=None, metavar="N",
+                        help="Keep only books with rating <= N (1-5)")
+    parser.add_argument("--min-price", type=float, default=None, metavar="X",
+                        help="Keep only books with price >= X")
+    parser.add_argument("--max-price", type=float, default=None, metavar="X",
+                        help="Keep only books with price <= X")
+    parser.add_argument("--in-stock-only", action="store_true",
+                        help="Keep only books with availability > 0")
+    parser.add_argument("--title-contains", type=str, default=None, metavar="S",
+                        help="Keep only books whose title contains S (case-insensitive)")
     return parser.parse_args(argv)
 
 
@@ -75,6 +88,19 @@ def main(argv=None) -> None:
 
         # 1. Scrape listing
         books = scrape_all_pages()
+        before = len(books)
+        books = apply_all(
+            books,
+            min_rating=args.min_rating,
+            max_rating=args.max_rating,
+            min_price=args.min_price,
+            max_price=args.max_price,
+            in_stock_only=args.in_stock_only,
+            title_contains=args.title_contains,
+        )
+        after = len(books)
+        if after != before:
+            logger.info(f"Filters applied: {before} → {after} books")
 
         # 2. Optional limit
         if args.limit is not None:
